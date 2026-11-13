@@ -1,0 +1,211 @@
+# Test Plan: Kestrel Bank ETL (banking data pipeline)
+
+Companion to `01-risk-map.md`. The test strategy is the "Test Strategy" section of this plan. Banking background is in `00-domain-primer.md`.
+
+## Objective
+- Verify that the nightly ETL pipeline moves Kestrel Bank's customer, account, transaction and exchange-rate data into the warehouse accurately, completely and safely: no money lost, duplicated or wrongly converted, balances that add up, and no unmasked personal data.
+- Measure how good the test suite is by planting known defects in the source data and switching on deliberate pipeline faults, then reporting how many the tests catch (the detection rate).
+- Demonstrate a complete QA cycle for a data pipeline: risk analysis, hand-calculated expected results, automated data quality checks, a CI quality gate, bug reporting and a written test summary.
+
+## Scope
+**In scope**
+- Count and totals reconciliation between source files and warehouse (R1)
+- Duplicate transaction handling (R2)
+- Daily balance calculation and the balance chain from day to day (R3)
+- Currency conversion to KES, including weekend rates and missing rates (R4)
+- Reversed transactions and their correcting entries (R5)
+- Masking of national IDs, phone numbers and emails (R6)
+- Business date conversion from UTC to EAT (R7)
+- Rejection of invalid amounts, currency codes and transaction types (R8)
+- Source schema checks, messy formats and the 5% rejection threshold (R9)
+- Referential integrity between customers, accounts and transactions (R10)
+- Transactions against account open and close dates (R11)
+- Customer address history (R12)
+- Decimal storage of money (R13)
+- Internal transfer pairing (R14)
+
+**Out of scope**
+- Connecting to a real core banking system, CRM or treasury feed
+- Whether the synthetic exchange rates are realistic
+- Calculating interest and fees (they arrive as ready-made transactions)
+- Performance and load testing at scale
+- Access control and security of the warehouse file
+- Dashboards and reports built on the warehouse
+- Scheduling and orchestration of the nightly run
+- Whether the bank's rules match any real regulator's requirements
+
+## System Under Test
+| Item | Detail |
+|------|--------|
+| Pipeline | Python ETL in `pipeline/`, eight steps: check source schemas, validate and quarantine bad rows, remove duplicates, set the EAT business date, convert amounts to KES, mask personal data, calculate daily balances, reconcile and report |
+| Source files | `customers.csv` (CRM export), `accounts.csv` (core banking system), `transactions.json` (core banking feed), `fx_rates.csv` (treasury team). Columns and rules are in `03-data-dictionary.md` |
+| Warehouse | DuckDB file with six tables: `dim_customer`, `dim_account`, `fact_transaction`, `daily_balance`, `rejected_records`, `recon_report` |
+| Data generator | Python script in `generator/` using Faker with a fixed random seed. Produces the four source files and a defect manifest listing exactly what was planted and where |
+| Dataset size | 500 customers, about 750 accounts, 90 days of transactions (roughly 40,000 transactions) |
+| Currencies | KES (base), USD, EUR, GBP |
+| Fault switches | F1–F9 in the pipeline configuration, all off by default. Each one breaks one pipeline step on purpose |
+
+## Test Scenarios
+Each scenario is a fixed combination of seed, generated data and pipeline settings, so every test names the scenario it runs on. Defects that stop the whole run (D9, D11, D13) each get their own scenario: in the main dataset they would stop the run, and no other test would have data to check.
+
+| Scenario | Data | Pipeline | Used for |
+|----------|------|----------|----------|
+| Golden | Small hand-written dataset (3 customers, 5 accounts, 12 transactions) from `04-expected-results.md` | Normal | Comparing pipeline output to hand-calculated values |
+| Main | Seed 42, full dataset with defects D1–D8, D10 and D12, and edge cases E1–E5. Each file stays at or below 5% rejected | Normal | Data quality checks, reconciliation, rejection reasons |
+| Threshold | Seed 42, a transaction file where more than 5% of rows are bad (D13) | Normal | The rejection threshold stops the run |
+| Schema | Seed 42, a transaction file with a renamed column (D11) | Normal | The schema check stops the run |
+| Missing rate | Seed 42, an exchange-rate file missing one weekday rate (D9) | Normal | The missing-rate check stops the run |
+| Fault F1–F9 | Seed 42, main dataset | One fault switch on per run | Checking that at least one test fails for each fault |
+
+## Test Environments
+| Item | Detail |
+|------|--------|
+| OS | Windows 11 (primary); Linux (GitHub Actions) |
+| Runtime | Python 3.12 (exact version recorded in the README) |
+| Dependencies | Pinned in `requirements.txt` |
+| Warehouse | Local DuckDB file, rebuilt from scratch on every run |
+| Access credentials | None needed. The project uses no external APIs or cloud services |
+| Test data | Generated by the seeded generator; the golden dataset is stored in the repo |
+
+## Defect Reporting Procedure
+- **Tool:** GitHub Issues in this repo for tracking; each defect also gets a write-up using the repo bug report template (`bug-reports/_TEMPLATE.md`).
+- **Planted defects are not bugs.** When a test catches a planted defect (D1–D13) or fault (F1–F9), that is the test working, and it counts towards the detection rate. A bug is a real problem I did not plant: in the pipeline, the generator or the tests themselves.
+- **Bug lifecycle:** Found → Reproduced (same seed and scenario) → Fixed → Verified in a re-run → Closed
+- **Severity/Priority:** Urgent / High / Medium / Low (definitions in `bug-reports/_TEMPLATE.md`)
+- **Evidence:** every report includes the scenario, the seed, the fault switches that were on, the SQL query or check that failed, its actual result and the expected result.
+- **Design choices:** behaviour that comes from the design (for example, loading one night's files as a single batch rather than in real time) goes in the write-up as a limitation, not as a bug.
+- **Unconfirmed failures:** I do not log a bug until I have seen the test fail.
+
+## Test Strategy
+**Types of testing:** functional (transformation rules), data quality, reconciliation, negative (invalid and malformed data), privacy (masking), regression, exploratory (inspecting source files and warehouse tables by eye).
+
+**Test levels**
+| Level | What it covers | pytest marker |
+|-------|----------------|---------------|
+| Unit | One transformation rule on a few handcrafted rows (for example, one USD amount converted to KES) | `unit` |
+| Integration | Generator → pipeline → warehouse on the golden dataset, compared with hand-calculated values | `integration` |
+| Data quality | SQL checks against the warehouse after a run on the main dataset | `dq` |
+| Scenario | The threshold scenario and the fault switch runs | `scenario` |
+| Manual | Reading source files and warehouse tables by eye for anything the automated checks miss | none |
+
+**Run order:** tests run from the smallest and most exact to the biggest. If step 1 or 2 fails, steps 3 to 5 are skipped and the build fails straight away: if the arithmetic is wrong, every result on the main dataset would be wrong too, and the one clear failure would be buried under hundreds of confusing ones.
+| Step | What runs | If it fails |
+|------|-----------|-------------|
+| 1 | Unit tests | Build fails; steps 2 to 5 are skipped |
+| 2 | Golden dataset test: the pipeline on the 12 hand-written transactions, compared with EX-01 to EX-48 in `04-expected-results.md` | Build fails; steps 3 to 5 are skipped |
+| 3 | Main dataset: data quality checks and planted-defect checks | Build fails; steps 4 and 5 still run, so all results are reported |
+| 4 | Run-stop scenarios: threshold (D13), schema (D11) and missing rate (D9). Each run must stop with its own error | Build fails; step 5 still runs |
+| 5 | Fault switch runs (F1 to F9, one at a time): at least one test must fail for each | Build fails |
+
+**Expected results:** expected values are worked out by hand from the banking rules and recorded with the arithmetic in `04-expected-results.md`. I never use the pipeline's own output as the expected result, and test code never recalculates an expected value with the same logic as the pipeline. If both used the same wrong logic, the test would pass anyway.
+
+**Reproducibility:** the generator uses a fixed seed, and the pipeline has no external inputs, so the same scenario always produces the same output. Each test runs once. A test that passes on one run and fails on the next points to a real problem (for example, an unsorted result), and I log it as a bug.
+
+**Testing the tests:** the fault switches F1–F9 each break one pipeline step on purpose. With a fault switched on, at least one test must fail. If every test still passes, the suite has a gap, and I record it. This is close to what testers call mutation testing.
+
+**How pass or fail is decided**
+| Check | Rule | Data quality dimension |
+|-------|------|------------------------|
+| Count reconciliation | Rows in each source file = rows loaded + rows in `rejected_records` | Completeness |
+| Totals reconciliation | Sum of amounts per currency in the source = sum loaded + sum rejected, to the cent | Accuracy |
+| Uniqueness | No transaction ID appears twice in `fact_transaction`; one current row per customer in `dim_customer` | Uniqueness |
+| Validity | Every loaded amount is positive; every currency code, transaction type and direction is in its allowed list | Validity |
+| Referential integrity | Every transaction's account exists in `dim_account`; every account's customer exists in `dim_customer` | Consistency |
+| Balance equation | Closing balance = opening balance + credits − debits for every account and day; each closing balance equals the next day's opening balance | Accuracy |
+| Conversion | Every KES amount equals amount × that business date's rate (weekends: the most recent earlier rate), to the cent | Accuracy |
+| Business date | Transactions posted 21:00–23:59 UTC carry the next calendar day as their business date | Accuracy |
+| Masking | No value in any warehouse table, including the raw rows stored in `rejected_records`, matches the pattern of a raw national ID, phone number or email | Privacy |
+| Rejection reason | Each planted defect lands in `rejected_records` with the expected reason, or stops the run with the expected error | Validity |
+| Expected values | Pipeline output on the golden dataset equals the hand-calculated values in `04-expected-results.md` | Accuracy |
+
+**Metrics**
+- Detection rate: planted defects and faults caught ÷ planted (22 in total: D1–D13 and F1–F9)
+- Test cases executed, passed and failed, by section and by priority
+- Risk coverage: number of test cases per risk (every risk must have at least one)
+- Rows loaded and rejected per run, with rejected rows grouped by reason
+- Reconciliation breaks per run
+- Real bugs found, fixed and still open
+- Run time per pipeline run
+
+**Quality gate (CI):** the suite runs in GitHub Actions and the build fails if any of these is not met. I set them before the first run, so they are not tuned to the results.
+| Check | Target |
+|-------|--------|
+| P1 test cases | 100% pass |
+| Reconciliation breaks on the main dataset | 0, apart from the planted unmatched transfer (D12), which must be flagged |
+| Raw personal data values in the warehouse | 0 |
+| Planted defects caught (D1–D13) | 13 of 13 |
+| Pipeline faults caught (F1–F9) | 9 of 9 |
+
+**Test data management:** every run rebuilds the warehouse from scratch, so tests do not depend on each other or on earlier runs. The golden dataset and the generator settings are kept in the repo and versioned.
+
+## Order of Work
+| Phase | Work |
+|-------|------|
+| 1 | Domain primer, risk map, test plan, data dictionary, expected results, test case workbook, bug report template |
+| 2 | Repo setup: folder structure, pinned dependencies, pytest markers, thresholds file |
+| 3 | Data generator: clean data, edge cases, planted defects, defect manifest |
+| 4 | Pipeline: the eight steps and the fault switches |
+| 5 | Automated tests: unit, integration, data quality, scenarios, detection-rate script |
+| 6 | CI quality gate and reports |
+| 7 | Test execution, bug reports, detection rate |
+| 8 | README, test summary report, case study |
+
+The full checklist for each phase is in `ROADMAP.md`.
+
+## Test Deliverables
+- Test Plan (this document), including the test strategy
+- Domain primer (`00-domain-primer.md`)
+- Risk Map (`01-risk-map.md`)
+- Data dictionary (`03-data-dictionary.md`)
+- Expected results (`04-expected-results.md`)
+- Test Cases workbook, with traceability to risk map items and planted defects
+- Automated test suite and CI workflow
+- Bug Reports
+- Defect catalogue (`05-defect-catalogue.md`): every planted data defect, edge case and pipeline fault
+- Test summary report with the detection rate (`06-test-summary-report.md`)
+- README
+
+## Entry and Exit Criteria
+**Entry**
+- The data dictionary and expected results are written, and the expected results are checked by hand
+- The generator produces identical files on two runs with the same seed
+- The defect manifest matches what was planted
+- This plan and the risk map are reviewed
+
+**Exit**
+- All planned test cases are executed on every scenario they belong to
+- Every real bug is logged with evidence, and each is fixed or explained
+- The CI quality gate passes, or the remaining gap is documented
+- The test summary report is written with real numbers
+
+## Test Execution
+**Entry:** approved test cases, the expected results checked, and the pipeline running end to end on the main dataset
+**Exit:** every test case executed and its status recorded in the workbook
+
+## Test Closure
+- Lessons learned
+- Metrics summary: tests run, pass rate by section and by risk, detection rate, bugs found, fixed and still open
+- Sign-off: self-review against the exit criteria (independent project, no separate QA Lead)
+
+**Entry:** final regression run completed
+**Exit:** test summary published in the repo README and the portfolio case study
+
+## Tools
+- Data generation: Python, Faker
+- Pipeline: Python, Polars, DuckDB
+- Tests: pytest, pytest-html, SQL against DuckDB
+- Linting: ruff
+- Configuration: PyYAML (`thresholds.yaml`, fault switches)
+- CI: GitHub Actions
+- Defect tracking: GitHub Issues
+- Test case management: Excel workbook
+
+## Risks and Mitigations
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| I build both the pipeline and the tests, so the same misunderstanding can end up in both | High | Expected values worked out by hand before any code; test cases written before the pipeline; fault switches to show the tests can fail |
+| Planted defects only cover problems I thought of | High | Manual review of source files and warehouse tables; log every real bug found, not only the planted ones |
+| A generator bug looks like a pipeline bug | Medium | The defect manifest records exactly what was planted; check the generated files by eye before testing the pipeline |
+| A wrong hand-calculated value makes a correct pipeline look wrong | Medium | Show the arithmetic for every expected value; recheck any value whose test fails before logging a bug |
+| Date and time handling differs between Windows and Linux | Medium | Run the suite locally on Windows and in CI on Linux |
+| Limited time on a solo project | Medium | Prioritize by risk score; drop the lowest-risk areas first |
