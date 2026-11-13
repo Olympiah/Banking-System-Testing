@@ -1,6 +1,6 @@
 # Kestrel Bank ETL: Defect Catalogue
 
-Every problem I plant on purpose to test the pipeline and its tests: what it is, where it lives, what the pipeline should do with it, and which test cases check it. The test cases are in `docs/Kestrel_Bank_ETL_Test Cases.xlsx` (BK-001 and on); the business rules are in `03-data-dictionary.md` (BR-01 and on).
+Every problem I plant on purpose to test the pipeline and its tests: what it is, where it lives, what the pipeline should do with it, and which test cases check it. The test cases are in `testcases/Kestrel_Bank_ETL_Test Cases.xlsx` (BK-001 and on); the business rules are in `03-data-dictionary.md` (BR-01 and on).
 
 There are three kinds:
 
