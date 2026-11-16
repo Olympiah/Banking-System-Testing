@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: one transformation rule on a few handcrafted rows",
+    "integration: generator, pipeline and warehouse on the golden dataset, compared with hand-calculated values",
+    "dq: SQL data quality checks against the warehouse after a run on the main dataset",
+    "scenario: the run-stop scenarios (threshold, schema, missing rate) and the fault switch runs",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
