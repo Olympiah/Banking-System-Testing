@@ -3,7 +3,7 @@
 Usage: python -m generator.main --scenario main
 
 This is the entry point. It runs the whole chain in order: build clean data, plant defects
-(if the scenario allows it), then write the four files.
+(if the scenario allows it), then write the four files and the defect manifest.
 """
 
 import argparse
@@ -12,7 +12,7 @@ from generator import clean_data, config, defects, edge_cases, writers
 
 
 def run(scenario_name: str) -> list[dict]:
-    """Write the scenario's four source files. Returns what was planted (for the manifest)."""
+    """Write the scenario's four source files and its defect manifest. Returns what was planted."""
     scenario = config.SCENARIOS[scenario_name]
 
     # 1. Clean data first. Order matters: accounts need customers, transactions need accounts.
@@ -62,15 +62,12 @@ def run(scenario_name: str) -> list[dict]:
             fx_rates, stop_entries = defects.apply_d9(accounts, fx_rates)
         planted += stop_entries
 
-    # 4. Write the files. `planted` is returned (not written yet) for the manifest in step 7.
+    # 4. Write the four source files, then the defect manifest listing everything planted.
+    out_dir = config.DATA_DIR / scenario.name
     writers.write_source_files(
-        config.DATA_DIR / scenario.name,
-        customers,
-        accounts,
-        transactions,
-        fx_rates,
-        transaction_columns,
+        out_dir, customers, accounts, transactions, fx_rates, transaction_columns
     )
+    writers.write_manifest(out_dir, scenario.name, planted)
     return planted
 
 

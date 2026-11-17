@@ -1,4 +1,5 @@
-"""Write the four source files. Columns and header names follow docs/03-data-dictionary.md.
+"""Write the four source files and the defect manifest. Columns and header names follow
+docs/03-data-dictionary.md.
 
 Rows arrive as Python dicts holding real types (dates, Decimals). This file turns them into text
 in the exact formats the data dictionary specifies: ISO dates and timestamps, exact decimals,
@@ -7,9 +8,12 @@ UTF-8 with no BOM and LF line endings (so the files are identical on Windows and
 
 import csv
 import json
+from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+
+from generator import config
 
 # Column order for each file. The names must match the data dictionary exactly, because the
 # pipeline's schema check (BR-01) compares them. The "fmt: skip" keeps these lists on few lines.
@@ -93,3 +97,51 @@ def write_source_files(
     _write_json_array(
         out_dir / "transactions.json", transaction_columns or TRANSACTION_COLUMNS, transactions
     )
+
+
+SOURCE_FILES = ["customers.csv", "accounts.csv", "transactions.json", "fx_rates.csv"]
+
+
+def _manifest_order(entry: dict) -> tuple:
+    # By id, then file, then record_id. IDs sort by number (D2 before D10), not as text. The
+    # detail is the last tie-breaker, for entries that share all of those (E3: a customer who
+    # moved twice), so the order never depends on how the entries were built.
+    return (
+        entry["id"][0],
+        int(entry["id"][1:]),
+        entry["file"],
+        entry["record_id"],
+        entry["detail"],
+    )
+
+
+def write_manifest(out_dir: Path, scenario_name: str, planted: list[dict]) -> None:
+    """Write data/<scenario>/defect_manifest.json: exactly what was planted, and where.
+
+    The detection rate is worked out from this file, and tests look planted rows up in it.
+    Nothing in it changes from run to run: no dates or timestamps, entries in a fixed order.
+    """
+    entries = sorted(planted, key=_manifest_order)
+    per_id = Counter(entry["id"] for entry in entries)
+    rejected = Counter(entry["file"] for entry in entries if entry["expected_reason"] is not None)
+    manifest = {
+        "scenario": scenario_name,
+        "seed": config.SEED,
+        "summary": {
+            "entries_per_id": {
+                i: per_id[i] for i in sorted(per_id, key=lambda i: (i[0], int(i[1:])))
+            },
+            # How many rows of each source file the pipeline should reject (entries with a reason).
+            "expected_rejected": {name: rejected[name] for name in SOURCE_FILES},
+        },
+        # Each entry is rebuilt with its fields in a fixed order.
+        "entries": [
+            {
+                key: entry[key]
+                for key in ("id", "kind", "file", "record_id", "expected_reason", "detail")
+            }
+            for entry in entries
+        ],
+    }
+    with (out_dir / "defect_manifest.json").open("w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
