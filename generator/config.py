@@ -42,7 +42,28 @@ SCENARIOS = {
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"  # each scenario writes to data/<name>/
 
 # Planted defects, each switchable. Only scenarios with plant_defects=True use them.
-DEFECT_SWITCHES = {"D10": True}
+DEFECT_SWITCHES = {
+    "D1": True, "D2": True, "D3": True, "D4": True, "D5": True, "D6": True, "D7": True,
+    "D8": True, "D10": True, "D12": True,
+}  # fmt: skip
+# Main-dataset defects D1-D8 and D12 are planted by adding new rows (or accounts), never by
+# changing clean rows. D1 adds copies. These counts are how many rows each one adds.
+D1_COUNT = 15  # transactions sent twice
+D1_COPY_DELAY_ROWS = (50, 3000)  # the copy appears this many rows after the original
+D2_COUNT = 15  # transactions on an account that does not exist
+UNKNOWN_ID_FROM = 90_000  # unknown account and customer IDs are A90000+ and C90000+, never real
+D3_ACCOUNTS = 3  # accounts whose customer does not exist
+D3_TXNS_PER_ACCOUNT = (2, 3)  # each such account gets 2 or 3 transactions
+D4_COUNT = 12  # transactions dated after the account closed
+D5_COUNT = 12  # transactions dated before the account opened
+D6_NEGATIVE = 10  # negative amounts
+D6_ZERO = 10  # zero amounts
+D7_KSH = 10  # currency code KSH
+D7_USD_SIGN = 10  # currency code US$
+D8_COUNT = 10  # transaction type refund
+D12_COUNT = 10  # transfer debits with no matching credit
+D12_MIN_AMOUNT = Decimal("1.00")  # a D12 debit is never smaller than this
+D12_MAX_ATTEMPTS = 1_000  # tries per D12 row to find an account whose balance can take the debit
 D10_AMOUNT_MIN = Decimal("1000.00")  # only amounts at or above this can be written as text
 D10_AMOUNT_TEXT_PERCENT = 10  # of those amounts: "1,250.00" instead of 1250.00
 D10_DOB_DDMMYYYY_PERCENT = 30  # of customers: date of birth as DD/MM/YYYY

@@ -41,6 +41,13 @@ def run(scenario_name: str) -> list[dict]:
         customers, e3 = edge_cases.apply_e3(customers)
         planted += e3 + edge_cases.e1_entries(transactions) + edge_cases.e2_entries(transactions)
         planted += edge_cases.e4_entries(fx_rates)
+    # D1-D8 and D12 add new rows after the edge-case entries are written, so a planted row can
+    # never be listed as an edge case.
+    if scenario.plant_defects:
+        accounts, transactions, d_main = defects.apply_main_defects(
+            customers, accounts, transactions, config.DEFECT_SWITCHES
+        )
+        planted += d_main
 
     # 3. Write the files. `planted` is returned (not written yet) for the manifest in step 7.
     writers.write_source_files(
