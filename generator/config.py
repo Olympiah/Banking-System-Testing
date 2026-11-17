@@ -25,6 +25,7 @@ class Scenario:
     exact_transactions: bool = False  # True: exactly this many, not about this many
     plant_defects: bool = False  # True: the switched-on defects are planted in this scenario
     edge_cases: bool = False  # True: edge cases E1-E5 are generated in this scenario
+    run_stop_defect: str | None = None  # the one run-stopping defect this scenario carries
 
 
 # The four datasets. "main" is full size with defects and edge cases. The other three are small
@@ -34,18 +35,27 @@ SCENARIOS = {
     "main": Scenario(
         "main", customers=500, transactions=40_000, plant_defects=True, edge_cases=True
     ),
-    "threshold": Scenario("threshold", customers=30, transactions=450, exact_transactions=True),
-    "schema": Scenario("schema", customers=30, transactions=450),
-    "missing_rate": Scenario("missing_rate", customers=30, transactions=450),
+    "threshold": Scenario(
+        "threshold", customers=30, transactions=450, exact_transactions=True, run_stop_defect="D13"
+    ),
+    "schema": Scenario("schema", customers=30, transactions=450, run_stop_defect="D11"),
+    "missing_rate": Scenario("missing_rate", customers=30, transactions=450, run_stop_defect="D9"),
 }
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"  # each scenario writes to data/<name>/
 
-# Planted defects, each switchable. Only scenarios with plant_defects=True use them.
+# Planted defects, each switchable. D1-D8, D10 and D12 are used by scenarios with
+# plant_defects=True (main). D9, D11 and D13 stop the run, so each one is used only by the small
+# scenario that names it in run_stop_defect.
 DEFECT_SWITCHES = {
     "D1": True, "D2": True, "D3": True, "D4": True, "D5": True, "D6": True, "D7": True,
-    "D8": True, "D10": True, "D12": True,
+    "D8": True, "D9": True, "D10": True, "D11": True, "D12": True, "D13": True,
 }  # fmt: skip
+# Run-stopping defects. Each scenario is otherwise clean.
+D13_BAD_ROWS = 36  # transactions with a bad currency code: 36 of 450 is 8.0%, over the 5% limit
+D13_BAD_CURRENCY = "US$"
+D11_RENAMED_COLUMN = ("amount", "txn_amount")  # (expected name, name found in the file)
+D9_MISSING_RATE = ("USD", date(2026, 3, 17))  # a Tuesday: no USD rate on this weekday
 # Main-dataset defects D1-D8 and D12 are planted by adding new rows (or accounts), never by
 # changing clean rows. D1 adds copies. These counts are how many rows each one adds.
 D1_COUNT = 15  # transactions sent twice

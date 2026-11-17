@@ -83,9 +83,13 @@ def write_source_files(
     accounts: list[dict],
     transactions: list[dict],
     fx_rates: list[dict],
+    transaction_columns: list[str] | None = None,
 ) -> None:
+    # transaction_columns is only given for D11, where a column has a different name.
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(out_dir / "customers.csv", CUSTOMER_COLUMNS, customers)
     _write_csv(out_dir / "accounts.csv", ACCOUNT_COLUMNS, accounts)
     _write_csv(out_dir / "fx_rates.csv", FX_RATE_COLUMNS, fx_rates)
-    _write_json_array(out_dir / "transactions.json", TRANSACTION_COLUMNS, transactions)
+    _write_json_array(
+        out_dir / "transactions.json", transaction_columns or TRANSACTION_COLUMNS, transactions
+    )

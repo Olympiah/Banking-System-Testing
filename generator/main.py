@@ -49,9 +49,27 @@ def run(scenario_name: str) -> list[dict]:
         )
         planted += d_main
 
-    # 3. Write the files. `planted` is returned (not written yet) for the manifest in step 7.
+    # 3. The run-stopping defect of the small scenarios (D13, D11 or D9), if its switch is on.
+    #    Each of these scenarios is otherwise clean.
+    transaction_columns = None  # only D11 changes the column names
+    stop = scenario.run_stop_defect
+    if stop and config.DEFECT_SWITCHES[stop]:
+        if stop == "D13":
+            transactions, stop_entries = defects.apply_d13(transactions)
+        elif stop == "D11":
+            transactions, transaction_columns, stop_entries = defects.apply_d11(transactions)
+        else:  # D9
+            fx_rates, stop_entries = defects.apply_d9(accounts, fx_rates)
+        planted += stop_entries
+
+    # 4. Write the files. `planted` is returned (not written yet) for the manifest in step 7.
     writers.write_source_files(
-        config.DATA_DIR / scenario.name, customers, accounts, transactions, fx_rates
+        config.DATA_DIR / scenario.name,
+        customers,
+        accounts,
+        transactions,
+        fx_rates,
+        transaction_columns,
     )
     return planted
 

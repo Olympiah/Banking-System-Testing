@@ -13,7 +13,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from generator import config
+from generator import config, writers
 from generator.clean_data import _draw_amount, _random_date, make_rng
 from generator.money import amount_from_cents
 
@@ -454,3 +454,98 @@ def _safe_debit_cap(account: dict, rows: list[dict], posted_at: datetime) -> Dec
         if i >= split:
             cap = min(cap, balance)  # a later balance, which the debit also lowers
     return balance if cap is None else cap  # no rows after the debit: the balance before it
+
+
+# ---------------------------------------------------------------------------------------------
+# D13, D11 and D9: the run-stopping defects. Each lives in its own small scenario, which is
+# otherwise clean, because the run stops before anything is loaded and so no other test would
+# have data to check.
+# ---------------------------------------------------------------------------------------------
+
+
+def apply_d13(transactions: list[dict]) -> tuple[list[dict], list[dict]]:
+    """D13: more than 5% of the transactions file is bad, so the run must stop (BR-21).
+
+    36 of the 450 transactions (8.0%) get the currency code US$. Unlike D1-D8, this CHANGES
+    existing clean rows instead of adding new ones: the run stops, so nothing loads and it does
+    not matter that the rows are no longer clean. The other 414 rows stay exactly as they were.
+    """
+    rng = make_rng("D13")
+    # Only ordinary USD rows: posted, not a transfer, reversal or correction. The bad code is on
+    # a USD account, the way a real "US$" typo would be. Every other field stays valid, so each
+    # of the 36 is rejected for one reason only: unknown_currency.
+    usable = [
+        i
+        for i, row in enumerate(transactions)
+        if row["status"] == "posted"
+        and row["txn_type"] in ("deposit", "withdrawal", "fee", "interest")
+        and row["currency"] == "USD"
+    ]
+    assert len(usable) >= config.D13_BAD_ROWS, "D13: not enough ordinary USD rows"
+    chosen = set(rng.sample(usable, config.D13_BAD_ROWS))
+    # Rows are copied, never changed in place, so the caller's clean list is left untouched.
+    transactions = [
+        {**row, "currency": config.D13_BAD_CURRENCY} if i in chosen else dict(row)
+        for i, row in enumerate(transactions)
+    ]
+    planted = [
+        _defect_entry(
+            "D13", "transactions.json", transactions[i]["transaction_id"], None,
+            f"currency written as {config.D13_BAD_CURRENCY}: {config.D13_BAD_ROWS} of "
+            f"{len(transactions)} rows are bad, so the run stops with rejection_threshold_exceeded",
+        )
+        for i in sorted(chosen)
+    ]  # fmt: skip
+    return transactions, planted
+
+
+def apply_d11(transactions: list[dict]) -> tuple[list[dict], list[str], list[dict]]:
+    """D11: a renamed column. Every record in transactions.json has txn_amount, not amount.
+
+    Nothing else changes. Returns the transactions with the key renamed, the column order to
+    write them with, and one manifest entry for the file (the record_id is the column name).
+    """
+    expected, found = config.D11_RENAMED_COLUMN
+    renamed = [
+        {(found if key == expected else key): value for key, value in row.items()}
+        for row in transactions
+    ]
+    columns = [found if c == expected else c for c in writers.TRANSACTION_COLUMNS]
+    planted = [
+        _defect_entry(
+            "D11", "transactions.json", found, None,
+            f'column "{expected}" renamed to "{found}" in every record: the run stops with '
+            f"schema_mismatch",
+        )
+    ]  # fmt: skip
+    return renamed, columns, planted
+
+
+def apply_d9(accounts: list[dict], fx_rates: list[dict]) -> tuple[list[dict], list[dict]]:
+    """D9: one currency's exchange rate is missing on a weekday, so the run must stop (BR-12).
+
+    The USD row for 2026-03-17 (a Tuesday) is removed. Every other weekday keeps all three
+    currencies. A weekend would not do: weekends use Friday's rate, so only a weekday gap stops
+    the run.
+    """
+    currency, day = config.D9_MISSING_RATE
+    assert day.weekday() < 5, f"D9: {day} is not a weekday"
+    # The gap only matters if some account in that currency is open that day (every open account
+    # has a daily balance row, and it needs that day's rate).
+    assert any(
+        a["currency"] == currency
+        and a["status"] != "dormant"
+        and a["opened_date"] <= day
+        and (a["closed_date"] is None or day <= a["closed_date"])
+        for a in accounts
+    ), f"D9: no open {currency} account on {day}"
+    remaining = [r for r in fx_rates if not (r["rate_date"] == day and r["currency"] == currency)]
+    assert len(remaining) == len(fx_rates) - 1, "D9: expected exactly one rate row to remove"
+    planted = [
+        _defect_entry(
+            "D9", "fx_rates.csv", f"{currency}|{day.isoformat()}", None,
+            f"no {currency} rate on {day} ({day:%A}), a weekday: the run stops with "
+            f"missing_fx_rate",
+        )
+    ]  # fmt: skip
+    return remaining, planted
