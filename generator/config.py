@@ -24,12 +24,16 @@ class Scenario:
     transactions: int  # target; used when transactions are generated
     exact_transactions: bool = False  # True: exactly this many, not about this many
     plant_defects: bool = False  # True: the switched-on defects are planted in this scenario
+    edge_cases: bool = False  # True: edge cases E1-E5 are generated in this scenario
 
 
-# The four datasets. "main" is full size with defects. The other three are small and clean,
-# because each one carries a single run-stopping defect added in a later step (D13, D11, D9).
+# The four datasets. "main" is full size with defects and edge cases. The other three are small
+# and clean, because each one carries a single run-stopping defect added in a later step
+# (D13, D11, D9).
 SCENARIOS = {
-    "main": Scenario("main", customers=500, transactions=40_000, plant_defects=True),
+    "main": Scenario(
+        "main", customers=500, transactions=40_000, plant_defects=True, edge_cases=True
+    ),
     "threshold": Scenario("threshold", customers=30, transactions=450, exact_transactions=True),
     "schema": Scenario("schema", customers=30, transactions=450),
     "missing_rate": Scenario("missing_rate", customers=30, transactions=450),
@@ -91,6 +95,21 @@ WEEKEND_TRAFFIC_PERCENT = 50  # a weekend day gets this share of a weekday's tra
 # Staying below 21:00 UTC means the EAT business date equals the UTC date for now (BR-10).
 POSTING_SECONDS_FROM = 3 * 3600
 POSTING_SECONDS_TO = 20 * 3600 + 59 * 60 + 59
+# Edge cases (main scenario only).
+EAT_OFFSET_HOURS = 3  # East Africa Time is UTC+3 (BR-10)
+LATE_NIGHT_SECONDS_FROM = 21 * 3600  # 21:00:00 UTC is already the next day in EAT
+LATE_NIGHT_SECONDS_TO = 23 * 3600 + 59 * 60 + 59
+E1_EXACT_2100 = 10  # E1: posted at exactly 21:00:00 UTC
+E1_LATE_RANDOM = 140  # E1: posted at a random time from 21:00:01 to 23:59:59 UTC
+E1_BOUNDARY_2059 = 10  # E1: posted at exactly 20:59:59 UTC, which must stay on the same day
+E2_REVERSED = 40  # E2: reversed transactions (deposit, withdrawal or fee only)
+E2_WITH_CORRECTION = 25  # E2: how many of them get one replacement correction (the rest get none)
+E2_CORRECTION_DAYS = (1, 5)  # E2: a correction posts this many days after the reversed one
+E3_MOVE_ONCE = 25  # E3: customers who move once
+E3_MOVE_TWICE = 3  # E3: customers who move twice
+E3_LATE_NIGHT_MOVES = 5  # E3: moves whose updated_at is from 21:00 to 23:59 UTC (EAT next day)
+E5_PLUS254_PERCENT = 30  # E5: of customers: phone as +2547XXXXXXXX instead of 07XXXXXXXX
+
 # Amount range per type in whole KES. Other currencies divide by the divisor (about the rate).
 KES_AMOUNT_RANGE = {
     "deposit": (500, 150_000),

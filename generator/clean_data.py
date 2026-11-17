@@ -4,6 +4,7 @@ This is the foundation. Defects are added afterwards by defects.py, so there is 
 known-good version of the data to compare against.
 """
 
+import heapq
 import random
 import re
 from datetime import date, datetime, timedelta
@@ -156,13 +157,78 @@ def _draw_amount(txn_type: str, currency: str, rng: random.Random) -> Decimal:
     return amount_from_cents(low_cents + (high_cents - low_cents) * r * r // 1_000_000)
 
 
-def _build_transactions(accounts: list[dict], n_slots: int, rng: random.Random) -> list[dict]:
-    """Clean transactions, all posted, with balances that never go negative.
+def _edge_case_slots(days: list[date], weights: list[int], eligible: dict, rng: random.Random):
+    """Extra slots for E1 (late-night postings) and E2 (reversed transactions).
+
+    A slot is (day, seconds after midnight UTC, account, kind, correction plan). These join the
+    normal slots, so they are walked in time order with everything else.
+    """
+    weight_of = dict(zip(days, weights))
+    one_day = timedelta(days=1)
+    open_ids = {day: {a["account_id"] for a in accounts} for day, accounts in eligible.items()}
+    slots = []
+
+    # E1: the business date is the next day, so the last day of the period is left out (a
+    # posting on 31 March would land on 1 April). The account must be open on the posting day
+    # and the day after.
+    late_days = days[:-1]
+    late_weights = [weight_of[day] for day in late_days]
+    seconds_from, seconds_to = config.LATE_NIGHT_SECONDS_FROM, config.LATE_NIGHT_SECONDS_TO
+    times = (
+        [seconds_from] * config.E1_EXACT_2100
+        + [rng.randint(seconds_from + 1, seconds_to) for _ in range(config.E1_LATE_RANDOM)]
+        + [config.POSTING_SECONDS_TO] * config.E1_BOUNDARY_2059
+    )
+    for seconds in times:
+        day = rng.choices(late_days, weights=late_weights)[0]
+        open_both = [a for a in eligible[day] if a["account_id"] in open_ids[day + one_day]]
+        slots.append((day, seconds, rng.choice(open_both), "late", None))
+
+    # E2: reversed transactions. One with a correction needs an account that is still open on one
+    # of the following days, so a day and account are drawn again until one fits.
+    # The correction's day and time are chosen here; its direction and amount when it is posted.
+    flags = [True] * config.E2_WITH_CORRECTION
+    flags += [False] * (config.E2_REVERSED - config.E2_WITH_CORRECTION)
+    rng.shuffle(flags)
+    first_k, last_k = config.E2_CORRECTION_DAYS
+    for has_correction in flags:
+        while True:
+            day = rng.choices(days, weights=weights)[0]
+            account = rng.choice(eligible[day])
+            if not has_correction:
+                plan = None
+                break
+            closed = account["closed_date"]
+            ks = [
+                k
+                for k in range(first_k, last_k + 1)
+                if day + timedelta(days=k) <= config.PERIOD_END
+                and (closed is None or day + timedelta(days=k) <= closed)
+            ]
+            if ks:
+                plan = (
+                    day + timedelta(days=rng.choice(ks)),
+                    rng.randint(config.POSTING_SECONDS_FROM, config.POSTING_SECONDS_TO),
+                )
+                break
+        seconds = rng.randint(config.POSTING_SECONDS_FROM, config.POSTING_SECONDS_TO)
+        slots.append((day, seconds, account, "reversal", plan))
+    return slots
+
+
+def _build_transactions(
+    accounts: list[dict], n_slots: int, rng: random.Random, edge_cases: bool = False
+) -> list[dict]:
+    """Transactions, all with balances that never go negative.
 
     Slots (day, time, account) are picked first and processed in time order, so each account's
     running balance is known when a debit is considered. A debit the balance cannot cover, or a
     transfer with no counterparty, becomes a deposit. A transfer adds a second row, so the
     number of transactions is a little more than `n_slots`.
+
+    With `edge_cases`, extra slots for E1 and E2 join the normal ones. A reversed transaction is
+    not added to the balance. Its correction is posted later, in the same time-ordered walk.
+    A debit correction is capped at the balance, and dropped if the balance is under 0.01.
     """
     days = [
         config.PERIOD_START + timedelta(days=d)
@@ -182,13 +248,15 @@ def _build_transactions(accounts: list[dict], n_slots: int, rng: random.Random) 
         for day in days
     }
 
-    # Step 1: pick the slots. Each is a (day, time of day, account). Weekdays are chosen twice as
-    # often as weekend days.
+    # Step 1: pick the slots. Each is (day, time of day, account, kind, correction plan). Weekdays
+    # are chosen twice as often as weekend days. Kind is "normal", "late" (E1) or "reversal" (E2).
     slots = []
     for day in rng.choices(days, weights=day_weights, k=n_slots):
         account = rng.choice(eligible[day])
         seconds = rng.randint(config.POSTING_SECONDS_FROM, config.POSTING_SECONDS_TO)
-        slots.append((day, seconds, account))
+        slots.append((day, seconds, account, "normal", None))
+    if edge_cases:
+        slots += _edge_case_slots(days, day_weights, eligible, rng)
     slots.sort(key=lambda slot: (slot[0], slot[1]))  # oldest first, so balances build up in order
 
     # Running state while walking through time: each account's balance, and which accounts have
@@ -198,37 +266,71 @@ def _build_transactions(accounts: list[dict], n_slots: int, rng: random.Random) 
     types = list(config.TXN_TYPE_PERCENT)
     base_weights = list(config.TXN_TYPE_PERCENT.values())
     transactions = []
+    pending = []  # corrections waiting for their day, as a heap ordered by (day, time)
 
-    def add(account, txn_type, direction, amount, posted_at, counterparty=None, reference=None):
-        # Creates one transaction row and updates the account's running balance. The ID is the
-        # next number in time order, so IDs are unique and increase with posting time.
+    def add(account, txn_type, direction, amount, posted_at, counterparty=None, reference=None,
+            status="posted", reverses=None):  # fmt: skip
+        # Creates one transaction row and returns its ID. The ID is the next number in time
+        # order, so IDs are unique and increase with posting time. A reversed row does not count
+        # towards the running balance (BR-15).
+        transaction_id = f"T{len(transactions) + 1:07d}"
         transactions.append(
             {
-                "transaction_id": f"T{len(transactions) + 1:07d}",
+                "transaction_id": transaction_id,
                 "account_id": account["account_id"],
                 "txn_type": txn_type,
                 "direction": direction,
                 "amount": amount,
                 "currency": account["currency"],  # always the account's own currency (BR-04)
                 "posted_at": posted_at,
-                "status": "posted",  # no reversals yet (E2 comes later)
-                "reverses_transaction_id": None,
+                "status": status,
+                "reverses_transaction_id": reverses,
                 "counterparty_account_id": counterparty,
                 "reference": reference or rng.choice(config.REFERENCES[txn_type]),
             }
         )
-        balances[account["account_id"]] += amount if direction == "credit" else -amount
+        if status == "posted":
+            balances[account["account_id"]] += amount if direction == "credit" else -amount
+        return transaction_id
 
-    # Step 2: walk through the slots in time order and decide what each one becomes.
-    for day, seconds, account in slots:
+    def post_slot(day, seconds, account, kind, plan):
         account_id, currency = account["account_id"], account["currency"]
         posted_at = datetime.combine(day, datetime.min.time()) + timedelta(seconds=seconds)
+
+        if kind == "reversal":
+            # Only deposits, withdrawals and fees are reversed. The row is posted with status
+            # reversed, never counts towards the balance, and never starts a new account.
+            if account_id not in started:
+                txn_type = "deposit"
+            else:
+                reversible = ["deposit", "withdrawal", "fee"]
+                txn_type = rng.choices(
+                    reversible, weights=[config.TXN_TYPE_PERCENT[t] for t in reversible]
+                )[0]
+            direction = "debit" if txn_type in ("withdrawal", "fee") else "credit"
+            reversed_id = add(
+                account, txn_type, direction, _draw_amount(txn_type, currency, rng), posted_at,
+                status="reversed",
+            )  # fmt: skip
+            if plan:
+                correction_day, correction_seconds = plan
+                heapq.heappush(
+                    pending,
+                    (correction_day, correction_seconds, len(transactions), reversed_id,
+                     account, txn_type, direction),
+                )  # fmt: skip
+            return
+
         if account_id not in started:  # a new account's first transaction is a deposit
             txn_type = "deposit"
         else:
             # Interest only goes to savings accounts, so its weight is 0 for any other account.
+            # Late-night (E1) rows are never transfers, so each one is exactly one E1 row.
             weights = [
-                0 if t == "interest" and account["account_type"] != "savings" else w
+                0
+                if (t == "interest" and account["account_type"] != "savings")
+                or (t == "transfer" and kind == "late")
+                else w
                 for t, w in zip(types, base_weights)
             ]
             txn_type = rng.choices(types, weights=weights)[0]
@@ -270,14 +372,42 @@ def _build_transactions(accounts: list[dict], n_slots: int, rng: random.Random) 
             # Direction follows the type (BR-05): withdrawals and fees are debits, the rest credits.
             direction = "debit" if txn_type in ("withdrawal", "fee") else "credit"
             add(account, txn_type, direction, amount, posted_at)
+
+    def post_correction(day, seconds, _order, reversed_id, account, txn_type, direction):
+        # One replacement posting: same account, direction and currency, any positive amount,
+        # never an offset (BR-15). The account was checked to be open on this day when it was
+        # planned.
+        account_id = account["account_id"]
+        amount = _draw_amount(txn_type, account["currency"], rng)
+        if direction == "debit":
+            amount = min(amount, balances[account_id])  # cap: the balance must not go negative
+            if amount < amount_from_cents(1):
+                return  # nothing left to debit: dropped, so the reversal has no correction
+        posted_at = datetime.combine(day, datetime.min.time()) + timedelta(seconds=seconds)
+        add(
+            account, "correction", direction, amount, posted_at,
+            reference=f"Correction of {reversed_id}", reverses=reversed_id,
+        )  # fmt: skip
+        started.add(account_id)
+
+    # Step 2: walk through the slots and the waiting corrections in time order.
+    index = 0
+    while index < len(slots) or pending:
+        if pending and (index == len(slots) or pending[0][:2] <= slots[index][:2]):
+            post_correction(*heapq.heappop(pending))
+        else:
+            post_slot(*slots[index])
+            index += 1
     return transactions
 
 
 MAX_EXACT_ATTEMPTS = 500
 
 
-def generate_transactions(accounts: list[dict], target: int, exact: bool = False) -> list[dict]:
-    """About `target` clean transactions, or exactly `target` when `exact` is True.
+def generate_transactions(
+    accounts: list[dict], target: int, exact: bool = False, edge_cases: bool = False
+) -> list[dict]:
+    """About `target` transactions (plus E1 and E2 rows if `edge_cases`), or exactly `target`.
 
     For an exact count, each attempt uses its own random stream and a slot count nudged towards
     the target, until one attempt lands on the target. The attempts are fixed, so the result is
@@ -287,12 +417,12 @@ def generate_transactions(accounts: list[dict], target: int, exact: bool = False
     # transfers, so roughly target / 1.15 slots give roughly `target` rows).
     n_slots = target * 100 // (100 + config.TXN_TYPE_PERCENT["transfer"])
     if not exact:
-        return _build_transactions(accounts, n_slots, make_rng("transactions"))
+        return _build_transactions(accounts, n_slots, make_rng("transactions"), edge_cases)
     # Exact mode: the row count cannot be set directly (fallbacks and transfer pairs change it),
     # so try, compare and adjust. Attempt 0 uses the same stream as the normal mode.
     for attempt in range(MAX_EXACT_ATTEMPTS):
         rng = make_rng("transactions" if attempt == 0 else f"transactions:{attempt}")
-        transactions = _build_transactions(accounts, n_slots, rng)
+        transactions = _build_transactions(accounts, n_slots, rng, edge_cases)
         if len(transactions) == target:
             return transactions
         n_slots += target - len(transactions)

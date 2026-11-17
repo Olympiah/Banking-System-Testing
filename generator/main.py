@@ -8,7 +8,7 @@ This is the entry point. It runs the whole chain in order: build clean data, pla
 
 import argparse
 
-from generator import clean_data, config, defects, writers
+from generator import clean_data, config, defects, edge_cases, writers
 
 
 def run(scenario_name: str) -> list[dict]:
@@ -19,16 +19,28 @@ def run(scenario_name: str) -> list[dict]:
     customers = clean_data.generate_customers(scenario.customers)
     accounts = clean_data.generate_accounts(customers)
     transactions = clean_data.generate_transactions(
-        accounts, scenario.transactions, exact=scenario.exact_transactions
+        accounts,
+        scenario.transactions,
+        exact=scenario.exact_transactions,
+        edge_cases=scenario.edge_cases,  # E1 and E2 are built into the transactions
     )
     fx_rates = clean_data.generate_fx_rates()
 
-    # 2. Plant defects, only where the scenario allows it (main) and the switch is on.
+    # 2. Edge cases and defects, only where the scenario allows it (main).
     #    The small scenarios stay clean so each run-stopping defect can be tested on its own.
+    #    Order matters: E5 (phones), then D10 (date formats), then E3 (moves), so a moved
+    #    customer keeps the same phone form and date-of-birth format.
     planted = []
+    if scenario.edge_cases:
+        customers, e5 = edge_cases.apply_e5(customers)
+        planted += e5
     if scenario.plant_defects and config.DEFECT_SWITCHES["D10"]:
         customers, transactions, d10 = defects.apply_d10(customers, transactions)
         planted += d10
+    if scenario.edge_cases:
+        customers, e3 = edge_cases.apply_e3(customers)
+        planted += e3 + edge_cases.e1_entries(transactions) + edge_cases.e2_entries(transactions)
+        planted += edge_cases.e4_entries(fx_rates)
 
     # 3. Write the files. `planted` is returned (not written yet) for the manifest in step 7.
     writers.write_source_files(
