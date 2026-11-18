@@ -1,5 +1,6 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
     "unit: one transformation rule on a few handcrafted rows",
     "integration: generator, pipeline and warehouse on the golden dataset, compared with hand-calculated values",
