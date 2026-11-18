@@ -1,0 +1,12 @@
+# Fault switches. Each one breaks exactly one pipeline step on purpose (docs/05-defect-catalogue.md,
+# section 3). All are off. Switch on one at a time, or use --fault F4 on the command line.
+faults:
+  F1: false  # skip the deduplication step
+  F2: false  # use the previous day's exchange rate
+  F3: false  # divide by the exchange rate instead of multiplying
+  F4: false  # use the UTC date instead of the EAT business date
+  F5: false  # count reversed transactions in balances
+  F6: false  # skip the masking step
+  F7: false  # store amounts as floating-point numbers
+  F8: false  # silently drop bad rows instead of writing them to rejected_records
+  F9: false  # overwrite a customer's address instead of keeping history
