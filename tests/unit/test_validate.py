@@ -228,9 +228,10 @@ def test_verify_a_transfer_can_be_either_direction(direction):
 
 
 @pytest.mark.unit
-def test_verify_a_correction_must_have_the_direction_of_the_transaction_it_replaces():
-    """Verify a correction in the opposite direction to its original is rejected with reason
-    invalid_direction, and one in the same direction is accepted. Setup | R5"""
+def test_verify_a_correction_in_the_opposite_direction_to_its_original_is_rejected():
+    """Verify a correction in the opposite direction to the transaction it replaces (an
+    offset-style correction) is rejected with reason invalid_direction. Setup | R5"""
+    # A reversed credit, and a debit "correction" that points at it
     original = transaction_row(transaction_id="T0000005", status="reversed", direction="credit")
     offset_style = transaction_row(
         transaction_id="T0000006",
@@ -238,12 +239,27 @@ def test_verify_a_correction_must_have_the_direction_of_the_transaction_it_repla
         direction="debit",
         reverses_transaction_id="T0000005",
     )
-    replacement = {**offset_style, "transaction_id": "T0000007", "direction": "credit"}
 
     _, rejected = check_one_transaction(offset_style, others=[original])
+
     assert reasons_of(rejected) == ["invalid_direction"], f"offset-style: {rejected}"
 
+
+@pytest.mark.unit
+def test_verify_a_correction_in_the_same_direction_as_its_original_is_accepted():
+    """Verify a correction in the same direction as the transaction it replaces is accepted.
+    Setup | R5"""
+    # A reversed credit, and a credit correction that points at it
+    original = transaction_row(transaction_id="T0000005", status="reversed", direction="credit")
+    replacement = transaction_row(
+        transaction_id="T0000007",
+        txn_type="correction",
+        direction="credit",
+        reverses_transaction_id="T0000005",
+    )
+
     _, rejected = check_one_transaction(replacement, others=[original])
+
     assert rejected == [], f"replacement in the same direction was rejected: {rejected}"
 
 
@@ -298,16 +314,32 @@ def test_verify_the_opening_day_and_the_closing_day_are_both_inside_the_account_
 
 
 @pytest.mark.unit
-def test_verify_account_dates_are_compared_with_the_eat_business_date_not_the_utc_date():
+def test_verify_a_posting_at_21_30_utc_on_the_closing_day_is_rejected_as_account_closed():
     """Verify a posting at 21:30 UTC on the closing day is on the next EAT day, so it is
-    rejected as account_closed, and one at 20:59:59 UTC is accepted. BR-10 | Setup | R7"""
+    rejected as account_closed: account dates use the business date, not the UTC date (BR-10).
+    Setup | R7"""
+    # An account that closed on 10 March, and a posting at 00:30 EAT on the 11th
     accounts = accepted_accounts(closed_date=date(2026, 3, 10))
-    late = transaction_row(posted_at="2026-03-10T21:30:00")  # 00:30 EAT on the 11th
-    assert_rejected_with(late, "account_closed", accounts)
+    late = transaction_row(posted_at="2026-03-10T21:30:00")
 
-    just_before = transaction_row(posted_at="2026-03-10T20:59:59")  # 23:59:59 EAT on the 10th
+    accepted, rejected = validate_transactions([late], accounts)
+
+    assert accepted == [], f"row was accepted but should be account_closed: {accepted}"
+    assert reasons_of(rejected) == ["account_closed"], f"actual reasons: {reasons_of(rejected)}"
+
+
+@pytest.mark.unit
+def test_verify_a_posting_at_20_59_59_utc_on_the_closing_day_is_accepted():
+    """Verify a posting at 20:59:59 UTC on the closing day is still on the closing day in EAT,
+    so it is accepted (BR-10). Setup | R7"""
+    # An account that closed on 10 March, and a posting at 23:59:59 EAT on the 10th
+    accounts = accepted_accounts(closed_date=date(2026, 3, 10))
+    just_before = transaction_row(posted_at="2026-03-10T20:59:59")
+
     accepted, rejected = validate_transactions([just_before], accounts)
-    assert rejected == [] and len(accepted) == 1
+
+    assert rejected == [], f"unexpected rejections: {rejected}"
+    assert len(accepted) == 1
 
 
 @pytest.mark.unit
@@ -333,17 +365,31 @@ def test_verify_a_repeated_transaction_id_is_not_rejected_in_step_2():
 
 
 @pytest.mark.unit
-def test_verify_a_row_with_two_problems_gets_the_first_reason_in_the_dictionary_order():
+@pytest.mark.parametrize(
+    ("changes", "expected_reason"),
+    [
+        # amount and currency are both bad: the amount comes first
+        ({"amount": Decimal("-1.00"), "currency": "KSH"}, "invalid_amount"),
+        # currency is bad and the account is unknown: the currency comes first
+        ({"currency": "US$", "account_id": "A90001"}, "unknown_currency"),
+        # type is bad and the account is unknown: the type comes first
+        ({"txn_type": "refund", "account_id": "A90001"}, "unknown_transaction_type"),
+    ],
+)
+def test_verify_a_row_with_two_problems_gets_the_first_reason_in_the_dictionary_order(
+    changes, expected_reason
+):
     """Verify a row that breaks several rules is rejected with only the first reason in the
     order of section 4 of the data dictionary. Setup | R8"""
-    both_amount_and_currency = transaction_row(amount=Decimal("-1.00"), currency="KSH")
-    assert_rejected_with(both_amount_and_currency, "invalid_amount")
+    # A valid row changed so that it breaks two rules
+    row = transaction_row(**changes)
 
-    currency_and_account = transaction_row(currency="US$", account_id="A90001")
-    assert_rejected_with(currency_and_account, "unknown_currency")
+    accepted, rejected = check_one_transaction(row)
 
-    type_and_account = transaction_row(txn_type="refund", account_id="A90001")
-    assert_rejected_with(type_and_account, "unknown_transaction_type")
+    assert accepted == [], f"row was accepted but should be rejected: {row}"
+    assert reasons_of(rejected) == [expected_reason], (
+        f"changes {changes}: expected only {expected_reason}, got {reasons_of(rejected)}"
+    )
 
 
 @pytest.mark.unit

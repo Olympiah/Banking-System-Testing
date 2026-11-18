@@ -63,12 +63,29 @@ def test_verify_unreadable_amounts_give_none(value):
 
 
 @pytest.mark.unit
-def test_verify_dates_are_read_in_the_allowed_forms():
-    """Verify YYYY-MM-DD dates and DD/MM/YYYY dates of birth are read correctly.
+def test_verify_a_date_in_the_form_yyyy_mm_dd_is_read():
+    """Verify a YYYY-MM-DD date is read correctly. Setup | R9"""
+    text = "2026-03-12"
+
+    actual = parse_date(text)
+
+    assert actual == date(2026, 3, 12), f"{text!r} read as {actual!r}"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1988-04-23", date(1988, 4, 23)),
+        ("14/07/1990", date(1990, 7, 14)),  # day first, not month first
+    ],
+)
+def test_verify_a_date_of_birth_in_either_allowed_form_is_read(text, expected):
+    """Verify a date of birth as YYYY-MM-DD or DD/MM/YYYY is read correctly.
     Setup | R9 | D10"""
-    assert parse_date("2026-03-12") == date(2026, 3, 12)
-    assert parse_date_of_birth("1988-04-23") == date(1988, 4, 23)
-    assert parse_date_of_birth("14/07/1990") == date(1990, 7, 14)  # day first, not month first
+    actual = parse_date_of_birth(text)
+
+    assert actual == expected, f"{text!r} read as {actual!r}, expected {expected!r}"
 
 
 @pytest.mark.unit
@@ -86,8 +103,25 @@ def test_verify_unreadable_dates_of_birth_give_none(value):
 
 
 @pytest.mark.unit
-def test_verify_timestamps_are_read_as_naive_utc():
-    """Verify a YYYY-MM-DDTHH:MM:SS timestamp is read, and a bad one gives None. Setup | R7"""
-    assert parse_timestamp("2026-03-12T21:45:00") == datetime(2026, 3, 12, 21, 45, 0)
-    for bad in ("2026-03-12 21:45:00", "2026-03-12T25:00:00", "2026-03-12", None):
-        assert parse_timestamp(bad) is None, f"{bad!r} should not be a readable timestamp"
+def test_verify_a_timestamp_is_read_as_naive_utc():
+    """Verify a YYYY-MM-DDTHH:MM:SS timestamp is read, with no time zone attached. Setup | R7"""
+    text = "2026-03-12T21:45:00"
+
+    actual = parse_timestamp(text)
+
+    assert actual == datetime(2026, 3, 12, 21, 45, 0), f"{text!r} read as {actual!r}"
+    assert actual.tzinfo is None, "the timestamp should carry no time zone (it is UTC)"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value", ["2026-03-12 21:45:00", "2026-03-12T25:00:00", "2026-03-12", None]
+)
+def test_verify_an_unreadable_timestamp_gives_none(value):
+    """Verify a timestamp with a space instead of T, an impossible hour, no time, or no value
+    gives None. Setup | R7"""
+    # The value comes from the parameter
+
+    actual = parse_timestamp(value)
+
+    assert actual is None, f"{value!r} should not be a readable timestamp, got {actual!r}"
