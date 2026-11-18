@@ -73,8 +73,8 @@ class ValidationResult:
     rejected: list[dict] = field(default_factory=list)
 
 
-def _rejection(source_file: str, id_column: str, row: dict, reason: str) -> dict:
-    """The quarantine record for a rejected row."""
+def rejection_record(source_file: str, id_column: str, row: dict, reason: str) -> dict:
+    """The quarantine record for a rejected row. Public because step 3 (dedupe.py) also uses it."""
     return {
         "source_file": source_file,
         "record_id": row.get(id_column),
@@ -101,7 +101,7 @@ def validate_customers(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     for row in rows:
         updated_at = parse_timestamp(row.get("updated_at"))
         if parse_date_of_birth(row.get("date_of_birth")) is None or updated_at is None:
-            rejected.append(_rejection("customers.csv", "customer_id", row, INVALID_DATE))
+            rejected.append(rejection_record("customers.csv", "customer_id", row, INVALID_DATE))
         else:
             accepted.append({**row, "updated_at": updated_at})  # keep the cleaned timestamp
     return accepted, rejected
@@ -141,7 +141,7 @@ def validate_accounts(rows: list[dict], customer_ids: set[str]) -> tuple[list[di
         if reason is None:
             accepted.append({**row, **dates})  # dates are now date objects, closed may be None
         else:
-            rejected.append(_rejection("accounts.csv", "account_id", row, reason))
+            rejected.append(rejection_record("accounts.csv", "account_id", row, reason))
     return accepted, rejected
 
 
@@ -233,9 +233,12 @@ def validate_transactions(
         if reason is None:
             # amount is now an exact Decimal without thousands separators (D10), and the
             # posting time a datetime in UTC. Everything else is as it arrived.
-            accepted.append({**row, **cleaned})
+            # source_row keeps the row exactly as it arrived (text amount, original timestamp),
+            # because step 3 may still reject this row as a duplicate and its quarantine record
+            # must show the original, not the cleaned values.
+            accepted.append({**row, **cleaned, "source_row": row})
         else:
-            rejected.append(_rejection("transactions.json", "transaction_id", row, reason))
+            rejected.append(rejection_record("transactions.json", "transaction_id", row, reason))
     return accepted, rejected
 
 
