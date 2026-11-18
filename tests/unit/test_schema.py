@@ -1,5 +1,9 @@
 """Unit tests for step 1, the schema check (pipeline/schema.py). Each test builds tiny source
-files in a temporary folder, so nothing depends on the generator or on earlier runs."""
+files in a temporary folder, so nothing depends on the generator or on earlier runs.
+
+"Setup" where a test docstring has a test case ID means this test has no BK ID: no case in the
+workbook (BK-001 to BK-089) matches it. It is a supporting unit test for the pipeline code.
+"""
 
 import json
 from pathlib import Path
