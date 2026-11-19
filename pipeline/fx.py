@@ -65,7 +65,7 @@ def _is_weekday(day: date) -> bool:
     return day.weekday() < 5  # Monday is 0, Friday is 4
 
 
-def _rate_date_for(business_date: date) -> date:
+def rate_date_for(business_date: date) -> date:
     """The date whose rate applies: the day itself on a weekday, Friday on a Saturday or Sunday."""
     # Step back one day at a time until a weekday is reached: Saturday needs one step back,
     # Sunday two, and a weekday none. Both weekend days therefore land on the same Friday.
@@ -103,8 +103,17 @@ def check_rates(rates: RateTable, transactions: list[dict]) -> None:
 
     for row in transactions:
         if row["currency"] != "KES":
-            needed.add((_rate_date_for(row["business_date"]), row["currency"]))
+            needed.add((rate_date_for(row["business_date"]), row["currency"]))
 
+    raise_if_missing(rates, needed)
+
+
+def raise_if_missing(rates: RateTable, needed: set[tuple[date, str]]) -> None:
+    """Raise RunError(missing_fx_rate) for the earliest (date, currency) pair with no rate.
+
+    Public because step 7 (daily balances) has its own needed dates and must stop the run with
+    the same message. The conversion step and the balance step therefore cannot disagree.
+    """
     missing = [key for key in needed if key not in rates]
     if missing:
         # min() with this sort key picks the earliest date, and on the same date the currency
@@ -151,7 +160,7 @@ def convert_to_kes(transactions: list[dict], rate_rows: list[dict], config: Conf
     converted = []  # new rows: the rows given in are never edited
     for row in transactions:
         # KES follows the same weekend rule for the date, even though its rate never changes.
-        fx_rate_date = _rate_date_for(row["business_date"])
+        fx_rate_date = rate_date_for(row["business_date"])
         if row["currency"] == "KES":
             fx_rate = KES_RATE
         else:
