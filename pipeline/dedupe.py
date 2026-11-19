@@ -7,16 +7,25 @@ duplicate_transaction_id, not silently dropped, so it is still counted and the t
 reconcile (rows in = rows loaded + rows rejected).
 """
 
+from pipeline.config import Config
 from pipeline.validate import DUPLICATE_TRANSACTION_ID, rejection_record
 
 
-def deduplicate_transactions(transactions: list[dict]) -> tuple[list[dict], list[dict]]:
+def deduplicate_transactions(
+    transactions: list[dict], config: Config
+) -> tuple[list[dict], list[dict]]:
     """Return (kept rows, rejection records) from the transactions accepted by step 2.
 
     "First" means first in file order, among the rows that passed step 2. A row that step 2
     rejected never reaches this step, so it cannot make a later valid copy a duplicate: if
     the first copy was bad and the second is fine, the second is the one that loads.
     """
+    if config.fault_on("F1"):
+        # F1: skip the deduplication step. Every row is kept, so a transaction sent twice is
+        # loaded twice, and nothing is rejected for being a duplicate. Money is double counted
+        # in balances and totals, which is what the fault is meant to cause.
+        return list(transactions), []
+
     seen_ids: set[str] = set()
     kept, rejected = [], []
     for row in transactions:

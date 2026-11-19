@@ -14,6 +14,7 @@ from decimal import Decimal
 import pytest
 
 from pipeline import validate
+from pipeline.config import FAULT_IDS, Config
 from pipeline.validate import (
     validate_accounts,
     validate_all,
@@ -24,6 +25,19 @@ from pipeline.validate import (
 # ----------------------------------------------------------------------------------------
 # Handmade rows
 # ----------------------------------------------------------------------------------------
+
+
+def config(**faults_on: bool) -> Config:
+    """A config with every fault off, except the ones given (for example F8=True).
+
+    config(**faults_on) builds a Config object with every fault id in FAULT_IDS set to False.
+    If you pass F8=True, only that one fault is switched on. In most tests nothing is passed,
+    so the pipeline runs with no faults on. A test builds its own Config this way instead of
+    reading pipeline_config.yaml, so it never depends on what is in that file.
+    """
+    faults = {fault_id: False for fault_id in FAULT_IDS}
+    # {**faults, **faults_on}: start from all-off, then let the given switches override it.
+    return Config(rejection_threshold=Decimal("0.05"), faults={**faults, **faults_on})
 
 
 def customer_row(**changes) -> dict:
@@ -118,7 +132,7 @@ def assert_rejected_with(row, reason, accounts=None, others=None):
 def test_verify_a_valid_row_in_each_file_is_accepted():
     """Verify a valid customer, account and transaction are all accepted with nothing
     rejected. Setup | R8"""
-    result = validate_all([customer_row()], [account_row()], [transaction_row()])
+    result = validate_all([customer_row()], [account_row()], [transaction_row()], config())
 
     assert len(result.customers) == len(result.accounts) == len(result.transactions) == 1
     assert result.rejected == [], f"unexpected rejections: {result.rejected}"
@@ -520,7 +534,7 @@ def test_verify_rejecting_a_customer_rejects_its_accounts_and_their_transactions
     """Verify a rejected customer leads to its account being rejected (unknown_customer) and
     the account's transactions being rejected (unknown_account). Setup | R10"""
     bad_customer = customer_row(date_of_birth="not a date")
-    result = validate_all([bad_customer], [account_row()], [transaction_row()])
+    result = validate_all([bad_customer], [account_row()], [transaction_row()], config())
 
     assert result.customers == [] and result.accounts == [] and result.transactions == []
     assert [(r["source_file"], r["reason"]) for r in result.rejected] == [
@@ -536,7 +550,7 @@ def test_verify_a_customer_with_one_bad_version_still_exists_through_its_good_ve
     older version was accepted, so its accounts are not rejected. Setup | R12"""
     good = customer_row(updated_at="2026-01-05T09:00:00")
     bad = customer_row(updated_at="garbage")
-    result = validate_all([good, bad], [account_row()], [])
+    result = validate_all([good, bad], [account_row()], [], config())
 
     assert len(result.accounts) == 1
     assert reasons_of(result.rejected) == ["invalid_date"]
@@ -574,3 +588,61 @@ def test_verify_every_reason_code_in_the_data_dictionary_is_defined():
         "invalid_account_status",
         "invalid_date",
     }
+
+
+# ----------------------------------------------------------------------------------------
+# Fault F8: silently drop bad rows
+# ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_verify_with_f8_on_a_bad_row_is_not_accepted():
+    """Verify with fault F8 on, a transaction with a negative amount is still kept out of the
+    accepted rows. Setup | R1 | F8"""
+    bad = transaction_row(amount=Decimal("-5.00"))
+
+    result = validate_all([customer_row()], [account_row()], [bad], config(F8=True))
+
+    assert result.transactions == [], f"accepted: {result.transactions}"
+
+
+@pytest.mark.unit
+def test_verify_with_f8_on_a_bad_row_leaves_no_rejection_record():
+    """Verify with fault F8 on, the bad row is dropped and no record is made in
+    rejected_records for it. Setup | R1 | F8"""
+    bad = transaction_row(amount=Decimal("-5.00"))
+
+    result = validate_all([customer_row()], [account_row()], [bad], config(F8=True))
+
+    assert result.rejected == [], f"records made with F8 on: {result.rejected}"
+
+
+@pytest.mark.unit
+def test_verify_with_f8_on_the_same_bad_row_is_recorded_when_the_fault_is_off():
+    """Verify the same bad row does get a rejection record with F8 off, so the record seen
+    missing above is caused by the fault. Setup | R1 | F8"""
+    bad = transaction_row(amount=Decimal("-5.00"))
+
+    result = validate_all([customer_row()], [account_row()], [bad], config())
+
+    assert reasons_of(result.rejected) == ["invalid_amount"]
+
+
+@pytest.mark.unit
+def test_verify_with_f8_on_valid_rows_are_still_accepted():
+    """Verify with fault F8 on, a valid customer, account and transaction are all accepted.
+    Setup | R1 | F8"""
+    result = validate_all([customer_row()], [account_row()], [transaction_row()], config(F8=True))
+
+    assert len(result.customers) == len(result.accounts) == len(result.transactions) == 1
+
+
+@pytest.mark.unit
+def test_verify_with_f8_on_rows_rejected_because_of_a_bad_customer_also_leave_no_record():
+    """Verify with fault F8 on, a rejected customer and the account and transaction rejected
+    because of it all leave no record. Setup | R1 | F8"""
+    bad_customer = customer_row(date_of_birth="not a date")
+
+    result = validate_all([bad_customer], [account_row()], [transaction_row()], config(F8=True))
+
+    assert result.rejected == [], f"records made with F8 on: {result.rejected}"

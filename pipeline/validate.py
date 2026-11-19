@@ -22,6 +22,7 @@ import json
 from dataclasses import dataclass, field
 
 from pipeline.business_date import eat_business_date
+from pipeline.config import Config
 from pipeline.read import (
     parse_amount,
     parse_date,
@@ -248,9 +249,16 @@ def validate_transactions(
 
 
 def validate_all(
-    customer_rows: list[dict], account_rows: list[dict], transaction_rows: list[dict]
+    customer_rows: list[dict],
+    account_rows: list[dict],
+    transaction_rows: list[dict],
+    config: Config,
 ) -> ValidationResult:
-    """Run step 2 on all three files, each layer against the accepted rows of the one above."""
+    """Run step 2 on all three files, each layer against the accepted rows of the one above.
+
+    With fault F8 on, the bad rows are still kept out of the accepted rows, but no rejection
+    record is made for them: they vanish without a trace instead of going to rejected_records.
+    """
     customers, rejected_customers = validate_customers(customer_rows)
     customer_ids = {row["customer_id"] for row in customers}
 
@@ -259,9 +267,15 @@ def validate_all(
 
     transactions, rejected_transactions = validate_transactions(transaction_rows, accounts_by_id)
 
+    rejected = rejected_customers + rejected_accounts + rejected_transactions
+    if config.fault_on("F8"):
+        # F8: silently drop bad rows. The rows are already out of the accepted lists above; here
+        # the record that would explain them is thrown away too, so nothing counts them.
+        rejected = []
+
     return ValidationResult(
         customers=customers,
         accounts=accounts,
         transactions=transactions,
-        rejected=rejected_customers + rejected_accounts + rejected_transactions,
+        rejected=rejected,
     )

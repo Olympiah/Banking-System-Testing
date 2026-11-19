@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from pipeline.config import FAULT_IDS, Config
 from pipeline.dedupe import deduplicate_transactions
 from pipeline.validate import validate_transactions
 
@@ -21,6 +22,19 @@ ACCOUNTS = {
         "closed_date": None,
     }
 }
+
+
+def config(**faults_on: bool) -> Config:
+    """A config with every fault off, except the ones given (for example F1=True).
+
+    config(**faults_on) builds a Config object with every fault id in FAULT_IDS set to False.
+    If you pass F1=True, only that one fault is switched on. In most tests nothing is passed,
+    so the pipeline runs with no faults on. A test builds its own Config this way instead of
+    reading pipeline_config.yaml, so it never depends on what is in that file.
+    """
+    faults = {fault_id: False for fault_id in FAULT_IDS}
+    # {**faults, **faults_on}: start from all-off, then let the given switches override it.
+    return Config(rejection_threshold=Decimal("0.05"), faults={**faults, **faults_on})
 
 
 def transaction_row(**changes) -> dict:
@@ -41,10 +55,10 @@ def transaction_row(**changes) -> dict:
     return {**row, **changes}
 
 
-def step_2_then_3(rows: list[dict]):
+def step_2_then_3(rows: list[dict], cfg: Config | None = None):
     """Run steps 2 and 3 on transaction rows. Returns (kept, step 2 rejects, step 3 rejects)."""
     accepted, rejected_2 = validate_transactions(rows, ACCOUNTS)
-    kept, rejected_3 = deduplicate_transactions(accepted)
+    kept, rejected_3 = deduplicate_transactions(accepted, cfg or config())
     return kept, rejected_2, rejected_3
 
 
@@ -116,3 +130,52 @@ def test_verify_a_valid_copy_is_kept_when_the_first_copy_was_rejected_in_step_2(
     assert [row["reference"] for row in kept] == ["good second copy"], f"kept: {kept}"
     assert [r["reason"] for r in rejected_2] == ["invalid_amount"]
     assert rejected_3 == [], f"the valid copy was wrongly called a duplicate: {rejected_3}"
+
+
+# ----------------------------------------------------------------------------------------
+# Fault F1: skip the deduplication step
+# ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_verify_with_f1_on_a_duplicate_transaction_id_is_loaded_twice():
+    """Verify with fault F1 on, a transaction ID sent twice is kept twice. Setup | R2 | F1"""
+    first = transaction_row(reference="first copy")  # the same transaction ID twice
+    second = transaction_row(reference="second copy")
+
+    kept, _, _ = step_2_then_3([first, second], config(F1=True))  # F1 switched on for this run
+
+    assert [row["reference"] for row in kept] == ["first copy", "second copy"], f"kept: {kept}"
+
+
+@pytest.mark.unit
+def test_verify_with_f1_on_no_duplicate_is_rejected():
+    """Verify with fault F1 on, the second copy is not rejected as duplicate_transaction_id,
+    so no record explains it. Setup | R2 | F1"""
+    rows = [transaction_row(), transaction_row()]  # two copies of one transaction
+
+    _, _, rejected_3 = step_2_then_3(rows, config(F1=True))
+
+    assert rejected_3 == [], f"step 3 rejected rows with F1 on: {rejected_3}"
+
+
+@pytest.mark.unit
+def test_verify_with_f1_on_rows_without_duplicates_are_unchanged():
+    """Verify with fault F1 on, rows with different IDs are all kept in file order, as without
+    the fault. Setup | R2 | F1"""
+    rows = [transaction_row(transaction_id=f"T000000{n}") for n in (3, 1, 2)]
+
+    kept, _, _ = step_2_then_3(rows, config(F1=True))
+
+    assert [row["transaction_id"] for row in kept] == ["T0000003", "T0000001", "T0000002"]
+
+
+@pytest.mark.unit
+def test_verify_with_f1_on_step_2_still_rejects_bad_rows():
+    """Verify with fault F1 on, only step 3 is skipped: a row with a negative amount is still
+    rejected by step 2. Setup | R2 | F1"""
+    rows = [transaction_row(amount=Decimal("-5.00"))]
+
+    kept, rejected_2, _ = step_2_then_3(rows, config(F1=True))
+
+    assert (kept, [r["reason"] for r in rejected_2]) == ([], ["invalid_amount"])
