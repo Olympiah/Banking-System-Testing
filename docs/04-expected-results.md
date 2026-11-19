@@ -80,7 +80,7 @@ In `transactions.json`, T0000010's amount is the text `"1,250.00"`; every other 
 |----|----------|
 | EX-01 | The run completes. No run error. |
 | EX-02 | `rejected_records` is empty. |
-| EX-03 | Rows loaded: 4 in `dim_customer`, 5 in `dim_account`, 12 in `fact_transaction`, 20 in `daily_balance` (see section 3.4). |
+| EX-03 | Rows loaded: 4 in `dim_customer`, 5 in `dim_account`, 12 in `fact_transaction`, 21 in `daily_balance` (see section 3.4). |
 
 ### fact_transaction
 
@@ -174,7 +174,7 @@ No row for 12 March: the account was not open yet.
 
 No rows after 13 March: the account is closed.
 
-**Row count:** 5 + 5 + 5 + 4 + 2 = 20 rows (EX-03).
+**Row count:** 5 + 5 + 5 + 4 + 2 = 21 rows (EX-03).
 
 ### recon_report
 
