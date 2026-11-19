@@ -1,5 +1,4 @@
-"""Unit tests for the rejection threshold (pipeline/threshold.py, BR-21).
-"""
+"""Unit tests for the rejection threshold (pipeline/threshold.py, BR-21)."""
 
 from decimal import Decimal
 

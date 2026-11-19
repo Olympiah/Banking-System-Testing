@@ -14,13 +14,24 @@ from pipeline.config import FAULT_IDS, Config
 
 
 def config(**faults_on: bool) -> Config:
-    """A config with every fault off, except the ones given (for example F4=True)."""
+    """A config with every fault off, except the ones given (for example F4=True).
+
+    config(**faults_on) builds a Config object with every fault id in FAULT_IDS set to False.
+    If you pass F4=True, only that one fault is switched on. In most tests nothing is passed,
+    so the pipeline runs with no faults on. A test builds its own Config this way instead of
+    reading pipeline_config.yaml, so it never depends on what is in that file.
+    """
     faults = {fault_id: False for fault_id in FAULT_IDS}
+    # {**faults, **faults_on}: start from all-off, then let the given switches override it.
     return Config(rejection_threshold=Decimal("0.05"), faults={**faults, **faults_on})
 
 
 def transaction_row(posted_at: datetime, **changes) -> dict:
-    """An accepted transaction row, as step 3 hands it on: posted_at is a datetime in UTC."""
+    """An accepted transaction row, as step 3 hands it on: posted_at is a datetime in UTC.
+
+    Only the columns step 4 needs are filled in. **changes overrides any of them, for example
+    transaction_row(when, transaction_id="T0000002").
+    """
     row = {"transaction_id": "T0000001", "amount": Decimal("100.00"), "posted_at": posted_at}
     return {**row, **changes}
 
