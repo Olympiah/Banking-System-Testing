@@ -56,14 +56,14 @@ Each fault is a switch in the pipeline configuration that breaks one step on pur
 
 | ID | Fault switched on | Risk | Fault test case | Tests expected to fail |
 |----|-------------------|------|-----------------|------------------------|
-| F1 | Skip the deduplication step | R2 | BK-077 | BK-023 (duplicate loaded once), BK-068 (totals reconcile) |
+| F1 | Skip the deduplication step | R2 | BK-077 | BK-023 (duplicate loaded once), BK-024 (second copy rejected) |
 | F2 | Use the previous day's exchange rate | R4 | BK-078 | BK-038 (rate equals the treasury rate for its rate date) |
 | F3 | Divide by the exchange rate instead of multiplying | R4 | BK-079 | BK-032, BK-033, BK-036 (golden conversions), BK-038 |
 | F4 | Use the UTC date instead of the EAT business date | R7 | BK-080 | BK-026, BK-027, BK-029, BK-030 (business date) |
 | F5 | Count reversed transactions in balances | R5 | BK-081 | BK-053 (reversed transaction left out), BK-058 (golden balances), BK-061 (daily totals) |
 | F6 | Skip the masking step | R6 | BK-082 | BK-043 to BK-047 (masking) |
 | F7 | Store amounts as floating-point numbers | R13 | BK-083 | BK-040 (4,682.87, not 4,682.86), BK-041, BK-042 (decimal storage) |
-| F8 | Silently drop bad rows instead of writing them to `rejected_records` | R1 | BK-084 | BK-067 (rows in = loaded + rejected) |
+| F8 | Silently drop bad rows instead of writing them to `rejected_records` | R1 | BK-084 | BK-067 (rows in = loaded + rejected), BK-068 (totals reconcile) |
 | F9 | Overwrite a customer's address instead of keeping history | R12 | BK-085 | BK-049 (old version kept), BK-050, BK-051 (history checks) |
 
 The fault test cases (BK-077 to BK-085) pass when at least one of the listed tests fails with the fault switched on, and the whole suite passes again with it switched off.
