@@ -1,4 +1,4 @@
-"""Unit tests for step 5, KES conversion (pipeline/fx.py, BR-11, BR-12, BR-14, F2, F3).
+"""Unit tests for step 5, KES conversion (pipeline/fx.py, BR-11, BR-12, BR-14, F2, F3, F7).
 
 "Setup" where a test docstring has a test case ID means this test has no BK ID: no case in the
 workbook (BK-001 to BK-089) matches it. It is a supporting unit test for the pipeline code.
@@ -420,3 +420,67 @@ def test_verify_with_f3_on_the_rate_and_date_are_unchanged():
     result = convert_one(transaction(date(2026, 3, 12)), cfg=config(F3=True))
 
     assert (result["fx_rate"], result["fx_rate_date"]) == (Decimal("100.0000"), date(2026, 3, 12))
+
+
+# ----------------------------------------------------------------------------------------
+# F7: the conversion in floating point
+# ----------------------------------------------------------------------------------------
+
+
+def eur_row() -> dict:
+    """The EX-10 transaction: 33.33 EUR on Thursday 12 March (rate 140.5000 in the tests)."""
+    return transaction(date(2026, 3, 12), currency="EUR", amount="33.33")
+
+
+@pytest.mark.unit
+def test_verify_with_f7_on_33_33_eur_at_140_5_is_4682_86_kes():
+    """Verify with fault F7 on, 33.33 EUR at 140.5 gives 4,682.86 KES, one cent less than the
+    correct 4,682.87, because the float product sits just under the half. EX-10 | R13 | F7"""
+    # float(33.33) * float(140.5) is 4682.865 held a hair below the half, so round() goes down.
+    result = convert_one(eur_row(), rate_rows(WEEK, EUR="140.5000"), config(F7=True))
+
+    assert result["amount_kes"] == 4682.86, f"row: {result}"
+
+
+@pytest.mark.unit
+def test_verify_with_f7_on_amount_kes_is_a_float():
+    """Verify with fault F7 on, amount_kes is a float, not a Decimal. Setup | R13 | F7"""
+    result = convert_one(eur_row(), rate_rows(WEEK, EUR="140.5000"), config(F7=True))
+
+    assert isinstance(result["amount_kes"], float), f"row: {result}"
+
+
+@pytest.mark.unit
+def test_verify_with_f7_on_a_kes_amount_keeps_its_value():
+    """Verify with fault F7 on, 12.35 KES at rate 1.0000 is still 12.35. Setup | R13 | F7"""
+    row = transaction(date(2026, 3, 12), currency="KES", amount="12.35")
+
+    result = convert_one(row, cfg=config(F7=True))
+
+    assert result["amount_kes"] == 12.35, f"row: {result}"
+
+
+@pytest.mark.unit
+def test_verify_with_f7_on_the_rate_and_date_are_unchanged():
+    """Verify with fault F7 on, fx_rate is still the exact Decimal 140.5000 and fx_rate_date is
+    still correct. Setup | R13 | F7"""
+    result = convert_one(eur_row(), rate_rows(WEEK, EUR="140.5000"), config(F7=True))
+
+    assert (result["fx_rate"], result["fx_rate_date"]) == (Decimal("140.5000"), date(2026, 3, 12))
+
+
+@pytest.mark.unit
+def test_verify_with_f7_on_the_amount_stays_an_exact_decimal():
+    """Verify with fault F7 on, the amount itself is untouched in step 5: still Decimal 33.33,
+    the float only appears at load. Setup | R13 | F7"""
+    result = convert_one(eur_row(), rate_rows(WEEK, EUR="140.5000"), config(F7=True))
+
+    assert result["amount"] == Decimal("33.33") and isinstance(result["amount"], Decimal)
+
+
+@pytest.mark.unit
+def test_verify_with_f7_off_amount_kes_is_a_decimal():
+    """Verify with F7 off, amount_kes is an exact Decimal, 4682.87 as before. EX-10 | R13"""
+    result = convert_one(eur_row(), rate_rows(WEEK, EUR="140.5000"))
+
+    assert isinstance(result["amount_kes"], Decimal), f"row: {result}"

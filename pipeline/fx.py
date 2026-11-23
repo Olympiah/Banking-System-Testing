@@ -8,7 +8,8 @@ exchange rate. Three things can go wrong, and each has a rule:
   is loaded (missing_fx_rate).
 - Money is exact: amount x rate is worked out as a Decimal and rounded half away from zero.
 
-Faults F2 and F3 break this step on purpose (docs/05-defect-catalogue.md, section 3).
+Faults F2, F3 and F7 break this step on purpose (docs/05-defect-catalogue.md, section 3). F7 is
+also completed at load time, where the two money columns become DOUBLE (pipeline/load.py).
 """
 
 from datetime import date, timedelta
@@ -142,6 +143,16 @@ def to_kes(amount: Decimal, rate: Decimal, divide: bool = False) -> Decimal:
     return result.quantize(AMOUNT_PLACES, rounding=ROUND_HALF_UP)
 
 
+def to_kes_float(amount: Decimal, rate: Decimal) -> float:
+    """Fault F7 only: amount x rate in floating point, rounded with Python's round().
+
+    float(33.33) is stored as a binary approximation just under 33.33, so 33.33 x 140.5 comes out
+    as 4682.865 held a hair below the half, and round() takes it down to 4,682.86 instead of the
+    correct 4,682.87 (EX-10). That one cent is the visible sign that money is held as floats.
+    """
+    return round(float(amount) * float(rate), 2)
+
+
 def convert_to_kes(transactions: list[dict], rate_rows: list[dict], config: Config) -> list[dict]:
     """Return the transactions with fx_rate, fx_rate_date and amount_kes added.
 
@@ -156,6 +167,7 @@ def convert_to_kes(transactions: list[dict], rate_rows: list[dict], config: Conf
     first_rate_date = min(rate_date for rate_date, _ in rates) if rates else None
     previous_day_rate = config.fault_on("F2")  # F2: the previous weekday's rate
     divide = config.fault_on("F3")  # F3: divide by the rate instead of multiplying
+    use_floats = config.fault_on("F7")  # F7: do the conversion in floating point
 
     converted = []  # new rows: the rows given in are never edited
     for row in transactions:
@@ -176,7 +188,10 @@ def convert_to_kes(transactions: list[dict], rate_rows: list[dict], config: Conf
                 **row,
                 "fx_rate": fx_rate,
                 "fx_rate_date": fx_rate_date,
-                "amount_kes": to_kes(row["amount"], fx_rate, divide),
+                # F7 on: a float rounded with round(). F7 off: the exact Decimal, as always.
+                "amount_kes": to_kes_float(row["amount"], fx_rate)
+                if use_floats
+                else to_kes(row["amount"], fx_rate, divide),
             }
         )
     return converted
