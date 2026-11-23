@@ -1,5 +1,5 @@
 # Fault switches. Each one breaks exactly one pipeline step on purpose (docs/05-defect-catalogue.md,
-# section 3). All are off. Switch on one at a time, or use --fault F4 on the command line.
+# section 3). All are off. Switch one on at a time, in this file or through the run() parameters in tests.
 faults:
   F1: false  # skip the deduplication step
   F2: false  # use the previous day's exchange rate
