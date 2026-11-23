@@ -1,0 +1,6 @@
+account_id,customer_id,account_type,currency,opened_date,closed_date,status,opening_balance
+A00001,C00001,current,KES,2025-06-01,,active,10000.00
+A00002,C00001,savings,USD,2025-08-15,,active,500.00
+A00003,C00002,current,EUR,2026-01-10,,active,1200.00
+A00004,C00002,savings,GBP,2026-03-13,,active,0.00
+A00005,C00003,current,KES,2024-02-01,2026-03-13,closed,3000.00
