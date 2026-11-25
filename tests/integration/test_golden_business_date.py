@@ -6,27 +6,14 @@ tests/fixtures/golden/. Expected values are typed in from docs/04-expected-resul
 
 from datetime import date
 
-import duckdb
 import pytest
 
 
-def query(golden_run, sql: str) -> list[tuple]:
-    """Run one SQL query on the golden warehouse and return all result rows.
-
-    Each row is a tuple, for example [(date(2026, 3, 13),)] is one row with one date column.
-    """
-    # golden_run.warehouse is the DuckDB file the fixture wrote. read_only: a test only looks.
-    # "with" closes the file again when the block ends.
-    with duckdb.connect(str(golden_run.warehouse), read_only=True) as db:
-        return db.execute(sql).fetchall()  # fetchall() gives every row as a list of tuples
-
-
 @pytest.mark.integration
-def test_verify_a_posting_at_2145_utc_is_booked_on_the_next_business_date(golden_run):
+def test_verify_a_posting_at_2145_utc_is_booked_on_the_next_business_date(golden_query):
     """Verify a transaction posted at 21:45 UTC is booked on the next business date.
     BK-026 | R7 | E1"""
-    rows = query(
-        golden_run,
+    rows = golden_query(
         "SELECT business_date FROM fact_transaction WHERE transaction_id = 'T0000002'",
     )
 
@@ -37,11 +24,10 @@ def test_verify_a_posting_at_2145_utc_is_booked_on_the_next_business_date(golden
 
 
 @pytest.mark.integration
-def test_verify_a_posting_at_exactly_2100_utc_is_booked_on_the_next_business_date(golden_run):
+def test_verify_a_posting_at_exactly_2100_utc_is_booked_on_the_next_business_date(golden_query):
     """Verify a transaction posted at exactly 21:00:00 UTC is booked on the next business date.
     BK-027 | R7 | E1"""
-    rows = query(
-        golden_run,
+    rows = golden_query(
         "SELECT business_date FROM fact_transaction WHERE transaction_id = 'T0000012'",
     )
 
@@ -52,11 +38,10 @@ def test_verify_a_posting_at_exactly_2100_utc_is_booked_on_the_next_business_dat
 
 
 @pytest.mark.integration
-def test_verify_a_posting_at_205959_utc_stays_on_the_same_business_date(golden_run):
+def test_verify_a_posting_at_205959_utc_stays_on_the_same_business_date(golden_query):
     """Verify a transaction posted at 20:59:59 UTC stays on the same business date.
     BK-028 | R7 | E1"""
-    rows = query(
-        golden_run,
+    rows = golden_query(
         "SELECT business_date FROM fact_transaction WHERE transaction_id = 'T0000011'",
     )
 
@@ -67,11 +52,10 @@ def test_verify_a_posting_at_205959_utc_stays_on_the_same_business_date(golden_r
 
 
 @pytest.mark.integration
-def test_verify_a_sunday_2330_utc_posting_is_booked_on_monday(golden_run):
+def test_verify_a_sunday_2330_utc_posting_is_booked_on_monday(golden_query):
     """Verify a Sunday 23:30 UTC posting is booked on Monday.
     BK-029 | R7 | E1"""
-    rows = query(
-        golden_run,
+    rows = golden_query(
         "SELECT business_date FROM fact_transaction WHERE transaction_id = 'T0000010'",
     )
 
@@ -82,12 +66,11 @@ def test_verify_a_sunday_2330_utc_posting_is_booked_on_monday(golden_run):
 
 
 @pytest.mark.integration
-def test_verify_a_customer_change_at_2215_utc_starts_on_the_next_eat_date(golden_run):
+def test_verify_a_customer_change_at_2215_utc_starts_on_the_next_eat_date(golden_query):
     """Verify a customer change recorded at 22:15 UTC starts the new version on the next EAT date.
     BK-031 | R7 | E1, E3"""
     # C00001 has two versions; the city picks the new one (the move to Mombasa).
-    rows = query(
-        golden_run,
+    rows = golden_query(
         "SELECT valid_from FROM dim_customer WHERE customer_id = 'C00001' AND city = 'Mombasa'",
     )
 

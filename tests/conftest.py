@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from generator import config as generator_config
@@ -121,6 +122,27 @@ def golden_run(warehouse_dir, pipeline_config) -> PipelineRun:
     """The pipeline run on the hand-written golden dataset (docs/04-expected-results.md)."""
     # "completed": the golden run must load; see _run_pipeline for what happens otherwise.
     return _run_pipeline(FIXTURES_DIR, "golden", warehouse_dir, pipeline_config, "completed")
+
+
+@pytest.fixture(scope="session")
+def golden_query(golden_run):
+    """A function that runs one SQL query on the golden warehouse and returns all result rows.
+
+    A test asks for golden_query and calls it like a normal function:
+    golden_query("SELECT customer_id FROM dim_customer WHERE customer_id = 'C00002'") returns
+    [("C00002",)]. Each row is a tuple, and [] means no rows. Values to fill into ? marks in the
+    SQL go in a list: golden_query("... WHERE transaction_id = ?", ["T0000001"]).
+    """
+
+    def query(sql: str, parameters: list | None = None) -> list[tuple]:
+        # golden_run.warehouse is the DuckDB file the golden_run fixture wrote. read_only: a test
+        # only looks. "with" closes the file again when the block ends.
+        with duckdb.connect(str(golden_run.warehouse), read_only=True) as db:
+            # DuckDB fills each ? in the SQL with the next value of parameters (None: no ? marks).
+            return db.execute(sql, parameters).fetchall()  # every row, as a list of tuples
+
+    # The fixture's value is the inner function itself (no brackets), ready for the test to call.
+    return query
 
 
 @pytest.fixture(scope="session")
