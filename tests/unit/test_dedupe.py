@@ -79,7 +79,7 @@ def test_verify_the_first_occurrence_of_a_duplicate_transaction_id_is_the_one_lo
 @pytest.mark.unit
 def test_verify_the_second_copy_is_rejected_with_reason_duplicate_transaction_id():
     """Verify the later copy of a transaction ID is quarantined with the file, the ID, the
-    reason duplicate_transaction_id and its original row. BK-024 | R2 | D1"""
+    reason duplicate_transaction_id and its original row. Setup | R2 | D1"""
     row = transaction_row(amount="1,250.00")  # arrives as text (D10)
 
     _, _, rejected = step_2_then_3([row, dict(row)])

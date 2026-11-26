@@ -64,7 +64,7 @@ def test_verify_a_file_with_just_under_5_percent_rejected_loads():
 @pytest.mark.unit
 def test_verify_the_threshold_message_matches_the_data_dictionary_example():
     """Verify 36 rejected of 450 gives exactly the message in section 5 of the data dictionary,
-    with one decimal. BK-073 | R1, R9 | D13"""
+    with one decimal. Setup | R1, R9 | D13"""
     error = error_of(counts(transactions=450), rejects("transactions.json", 36))
 
     assert error.code == REJECTION_THRESHOLD_EXCEEDED

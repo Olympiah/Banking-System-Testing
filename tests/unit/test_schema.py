@@ -65,7 +65,7 @@ def test_verify_column_order_does_not_matter(tmp_path):
 @pytest.mark.unit
 def test_verify_renamed_column_stops_the_run(tmp_path):
     """Verify a renamed column in transactions.json stops the run with schema_mismatch, naming
-    the file, the missing column and the unexpected one. BK-001 | R9 | D11"""
+    the file, the missing column and the unexpected one. Setup | R9 | D11"""
     write_good_files(tmp_path)
     renamed = ["txn_amount" if c == "amount" else c for c in TRANSACTIONS_COLUMNS]
     write_json(tmp_path / "transactions.json", renamed)

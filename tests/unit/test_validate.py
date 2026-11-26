@@ -176,7 +176,7 @@ def test_verify_an_accepted_transaction_has_an_exact_decimal_amount_without_sepa
 @pytest.mark.parametrize("amount", [Decimal("0.00"), Decimal("-10.00"), "0.00", "-1,250.00"])
 def test_verify_zero_and_negative_amounts_are_rejected_as_invalid_amount(amount):
     """Verify a zero or negative amount is rejected with reason invalid_amount.
-    BK-004 | R8 | D6"""
+    Setup | R8 | D6"""
     assert_rejected_with(transaction_row(amount=amount), "invalid_amount")
 
 
@@ -192,7 +192,7 @@ def test_verify_an_unreadable_amount_is_rejected_as_invalid_amount(amount):
 @pytest.mark.parametrize("currency", ["KSH", "US$", "usd", ""])
 def test_verify_an_unknown_currency_code_is_rejected_as_unknown_currency(currency):
     """Verify a currency code that is not KES, USD, EUR or GBP is rejected with reason
-    unknown_currency. BK-006 | R8 | D7"""
+    unknown_currency. Setup | R8 | D7"""
     assert_rejected_with(transaction_row(currency=currency), "unknown_currency")
 
 
@@ -206,7 +206,7 @@ def test_verify_a_currency_that_differs_from_the_accounts_is_rejected_as_currenc
 @pytest.mark.unit
 def test_verify_an_unknown_transaction_type_is_rejected_as_unknown_transaction_type():
     """Verify a transaction type that is not in the allowed list is rejected with reason
-    unknown_transaction_type. BK-008 | R8 | D8"""
+    unknown_transaction_type. Setup | R8 | D8"""
     assert_rejected_with(transaction_row(txn_type="refund"), "unknown_transaction_type")
 
 
@@ -292,14 +292,14 @@ def test_verify_a_correction_whose_original_is_not_in_the_file_is_accepted(origi
 @pytest.mark.unit
 def test_verify_a_transaction_for_an_unknown_account_is_rejected_as_unknown_account():
     """Verify a transaction whose account is not in accounts.csv is rejected with reason
-    unknown_account. BK-009 | R10 | D2"""
+    unknown_account. Setup | R10 | D2"""
     assert_rejected_with(transaction_row(account_id="A90001"), "unknown_account")
 
 
 @pytest.mark.unit
 def test_verify_a_transaction_dated_before_the_account_opened_is_rejected_as_account_not_open():
     """Verify a transaction on a business date before the account opened is rejected with
-    reason account_not_open. BK-014 | R11 | D5"""
+    reason account_not_open. Setup | R11 | D5"""
     row = transaction_row(posted_at="2025-05-31T10:00:00")
     assert_rejected_with(row, "account_not_open")
 
@@ -307,7 +307,7 @@ def test_verify_a_transaction_dated_before_the_account_opened_is_rejected_as_acc
 @pytest.mark.unit
 def test_verify_a_transaction_after_the_account_closed_is_rejected_as_account_closed():
     """Verify a transaction on a business date after the account closed is rejected with
-    reason account_closed. BK-013 | R11 | D4"""
+    reason account_closed. Setup | R11 | D4"""
     accounts = accepted_accounts(closed_date=date(2026, 3, 10))
     assert_rejected_with(
         transaction_row(posted_at="2026-03-11T10:00:00"), "account_closed", accounts
@@ -421,7 +421,7 @@ def test_verify_a_check_that_needs_the_account_is_skipped_when_the_account_is_un
 @pytest.mark.unit
 def test_verify_an_account_of_an_unknown_customer_is_rejected_as_unknown_customer():
     """Verify an account whose customer is not in customers.csv is rejected with reason
-    unknown_customer. BK-010 | R10 | D3"""
+    unknown_customer. Setup | R10 | D3"""
     accepted, rejected = validate_accounts([account_row(customer_id="C90001")], {"C00001"})
 
     assert accepted == []
