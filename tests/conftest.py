@@ -153,6 +153,26 @@ def main_run(generated_data, warehouse_dir, pipeline_config) -> PipelineRun:
 
 
 @pytest.fixture(scope="session")
+def main_query(main_run):
+    """A function that runs one SQL query on the main warehouse and returns all result rows.
+
+    It works like golden_query, on the full-size main dataset. For example,
+    main_query("SELECT reason FROM rejected_records WHERE record_id = ?", ["T0000001"]) returns
+    something like [("invalid_amount",)], and [] means no rows matched.
+    """
+
+    def query(sql: str, parameters: list | None = None) -> list[tuple]:
+        # main_run.warehouse is the DuckDB file the main_run fixture wrote. read_only: a test
+        # only looks. "with" closes the file again when the block ends.
+        with duckdb.connect(str(main_run.warehouse), read_only=True) as db:
+            # DuckDB fills each ? in the SQL with the next value of parameters (None: no ? marks).
+            return db.execute(sql, parameters).fetchall()  # every row, as a list of tuples
+
+    # The fixture's value is the inner function itself (no brackets), ready for the test to call.
+    return query
+
+
+@pytest.fixture(scope="session")
 def threshold_run(generated_data, warehouse_dir, pipeline_config) -> PipelineRun:
     """The run on the threshold dataset (D13), which should stop and load nothing."""
     # "stopped": more than 5% of transactions.json is rejected.
