@@ -7,6 +7,7 @@ Every column in the four source files and the six warehouse tables: its type, wh
 - All IDs are text, with a fixed prefix and zero padding: `C00001` (customer), `A00001` (account), `T0000001` (transaction).
 - "Required" means the value must be present and not empty.
 - Source files are produced by the data generator. Their messy formats (mixed date formats, amounts as text) are deliberate.
+- The 90-day period runs from 1 January 2026 to 31 March 2026 (90 days), both days included.
 
 ## 1. Source files
 
