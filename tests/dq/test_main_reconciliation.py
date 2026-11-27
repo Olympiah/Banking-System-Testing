@@ -1,11 +1,12 @@
 """Main dataset: the reconciliation report (BK-066, BK-067, BK-068, BK-070).
 
 main_query (tests/conftest.py) runs SQL on the warehouse built from the full-size main dataset.
-BK-068 and BK-070 add up the source totals here, straight from transactions.json, so the
-figures in recon_report are never used to check themselves. Each test counts what it examined,
-and prints up to 10 offending rows on failure.
+BK-067 counts the rows of the source files, and BK-068 and BK-070 add up the source totals,
+here, straight from the files, so the figures in recon_report are never used to check
+themselves. Each test counts what it examined, and prints up to 10 offending rows on failure.
 """
 
+import csv
 import json
 import re
 from decimal import Decimal
@@ -106,27 +107,41 @@ def test_verify_an_unmatched_transfer_debit_is_flagged_in_recon_report(main_quer
 
 
 @pytest.mark.dq
-def test_verify_rows_in_each_source_file_equal_rows_loaded_plus_rejected(main_query):
+def test_verify_rows_in_each_source_file_equal_rows_loaded_plus_rejected(main_run, main_query):
     """Verify that for each source file, rows in the file = rows loaded + rows rejected.
     BK-067 | R1 | none"""
+    # Count the rows of each source file straight from the file, keyed by the name of the
+    # recon_report check that should report that count, e.g. {"customer_count": 812, ...}.
+    source_rows = {}
+    for check_name, file_name in (
+        ("customer_count", "customers.csv"),
+        ("account_count", "accounts.csv"),
+    ):
+        # main_run.input_dir is the generated folder that holds the source files. newline="" is
+        # what Python's csv module asks for; DictReader skips the header line.
+        with open(main_run.input_dir / file_name, encoding="utf-8", newline="") as file:
+            source_rows[check_name] = sum(1 for _ in csv.DictReader(file))  # 1 per data row
+    # transactions.json is one JSON array, so its length is the number of transactions.
+    text = (main_run.input_dir / "transactions.json").read_text(encoding="utf-8")
+    source_rows["transaction_count"] = len(json.loads(text))
+
     rows = main_query(
         "SELECT check_name, source_value, warehouse_value, rejected_value, difference, passed "
         "FROM recon_report "
         "WHERE check_name IN ('customer_count', 'account_count', 'transaction_count') "
         "ORDER BY check_name"
     )
-    # How many of the three checks counted at least one source row: proof of something examined.
-    examined = sum(1 for row in rows if row[1] > 0)  # row[1] is source_value
-    # (check name, difference, passed) for each row; BR-19 wants difference 0 and passed true.
-    results = [(row[0], row[4], row[5]) for row in rows]
-    expected = [
-        ("account_count", 0, True),
-        ("customer_count", 0, True),
-        ("transaction_count", 0, True),
-    ]
+    # How many of the three files hold at least one row: proof of something examined.
+    examined = sum(1 for count in source_rows.values() if count > 0)
+    # (check name, source_value, difference, passed) for each recon_report row.
+    results = [(row[0], row[1], row[4], row[5]) for row in rows]
+    # source_value must equal our own count of the file; BR-19 wants difference 0 and passed
+    # true. sorted() puts the names in the same alphabetical order as ORDER BY check_name.
+    expected = [(name, source_rows[name], 0, True) for name in sorted(source_rows)]
 
     assert (examined, results) == (3, expected), (
-        f"(check, source, warehouse, rejected, difference, passed): {rows[:10]}"
+        f"rows counted in the source files: {source_rows}; recon_report (check, source, "
+        f"warehouse, rejected, difference, passed): {rows[:10]}"
     )
 
 
