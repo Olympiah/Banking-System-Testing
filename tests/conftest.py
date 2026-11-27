@@ -12,6 +12,7 @@ Two rules hold for everything here:
 
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -143,6 +144,63 @@ def golden_query(golden_run):
 
     # The fixture's value is the inner function itself (no brackets), ready for the test to call.
     return query
+
+
+# The 21 rows added to the golden customers.csv for BK-047, typed in from section 5 of
+# docs/04-expected-results.md. Columns, in the order of the file: customer_id, first_name,
+# last_name, date_of_birth, national_id, phone, email, address, city, kyc_status, updated_at.
+# C00004 to C00023 are good rows. C00024 is the bad one: 31 February does not exist, so the
+# pipeline must reject it, and its national ID, phone and email must be masked.
+# "fmt: off" keeps one customer per line.
+# fmt: off
+REJECTED_CUSTOMER_ROWS = [
+    "C00004,Peter,Kamau,1980-01-15,20000004,0700000004,peter.kamau@example.com,4 Test Road,Nairobi,verified,2026-01-05T09:00:00",
+    "C00005,Mary,Achieng,1981-02-15,20000005,0700000005,mary.achieng@example.com,5 Test Road,Kisumu,verified,2026-01-05T09:00:00",
+    "C00006,John,Mwangi,1982-03-15,20000006,0700000006,john.mwangi@example.com,6 Test Road,Nakuru,verified,2026-01-05T09:00:00",
+    "C00007,Faith,Njeri,1983-04-15,20000007,0700000007,faith.njeri@example.com,7 Test Road,Thika,verified,2026-01-05T09:00:00",
+    "C00008,David,Ouma,1984-05-15,20000008,0700000008,david.ouma@example.com,8 Test Road,Mombasa,verified,2026-01-05T09:00:00",
+    "C00009,Esther,Wambui,1985-06-15,20000009,0700000009,esther.wambui@example.com,9 Test Road,Nairobi,verified,2026-01-05T09:00:00",
+    "C00010,James,Kiprop,1986-07-15,20000010,0700000010,james.kiprop@example.com,10 Test Road,Eldoret,verified,2026-01-05T09:00:00",
+    "C00011,Lucy,Chebet,1987-08-15,20000011,0700000011,lucy.chebet@example.com,11 Test Road,Eldoret,verified,2026-01-05T09:00:00",
+    "C00012,Samuel,Mutua,1988-09-15,20000012,0700000012,samuel.mutua@example.com,12 Test Road,Machakos,verified,2026-01-05T09:00:00",
+    "C00013,Ann,Nyambura,1989-10-15,20000013,0700000013,ann.nyambura@example.com,13 Test Road,Nyeri,verified,2026-01-05T09:00:00",
+    "C00014,Joseph,Barasa,1990-11-15,20000014,0700000014,joseph.barasa@example.com,14 Test Road,Kakamega,verified,2026-01-05T09:00:00",
+    "C00015,Mercy,Atieno,1991-12-15,20000015,0700000015,mercy.atieno@example.com,15 Test Road,Kisumu,verified,2026-01-05T09:00:00",
+    "C00016,Daniel,Kariuki,1992-01-15,20000016,0700000016,daniel.kariuki@example.com,16 Test Road,Nairobi,verified,2026-01-05T09:00:00",
+    "C00017,Ruth,Moraa,1993-02-15,20000017,0700000017,ruth.moraa@example.com,17 Test Road,Kisii,verified,2026-01-05T09:00:00",
+    "C00018,Paul,Wekesa,1994-03-15,20000018,0700000018,paul.wekesa@example.com,18 Test Road,Bungoma,verified,2026-01-05T09:00:00",
+    "C00019,Joyce,Wairimu,1995-04-15,20000019,0700000019,joyce.wairimu@example.com,19 Test Road,Thika,verified,2026-01-05T09:00:00",
+    "C00020,Kevin,Onyango,1996-05-15,20000020,0700000020,kevin.onyango@example.com,20 Test Road,Mombasa,verified,2026-01-05T09:00:00",
+    "C00021,Naomi,Jepkosgei,1997-06-15,20000021,0700000021,naomi.jepkosgei@example.com,21 Test Road,Nakuru,verified,2026-01-05T09:00:00",
+    "C00022,Hassan,Ali,1998-07-15,20000022,0700000022,hassan.ali@example.com,22 Test Road,Malindi,verified,2026-01-05T09:00:00",
+    "C00023,Zainab,Omar,1999-08-15,20000023,0700000023,zainab.omar@example.com,23 Test Road,Lamu,verified,2026-01-05T09:00:00",
+    "C00024,Victor,Otieno,31/02/1988,45678912,+254799887766,victor.otieno@example.com,24 Test Road,Nairobi,verified,2026-01-05T09:00:00",
+]
+# fmt: on
+
+
+@pytest.fixture(scope="session")
+def rejected_customer_run(tmp_path_factory, warehouse_dir, pipeline_config) -> PipelineRun:
+    """The pipeline run on the golden files plus REJECTED_CUSTOMER_ROWS (used by BK-047).
+
+    The golden files are copied into a new temporary folder, <temp>/rejected_customer/, and the
+    21 rows are added to the copy of customers.csv, which then has 4 + 21 = 25 rows. 1 of 25
+    rejected is 4%, under the 5% threshold, so the run completes. The files in
+    tests/fixtures/golden/ are only read.
+    """
+    folder = tmp_path_factory.mktemp("rejected_customer_data")  # new and empty
+    scenario_dir = folder / "rejected_customer"  # run() reads folder / scenario name
+    # copytree copies the whole golden folder (the four source files) to the new place.
+    shutil.copytree(FIXTURES_DIR / "golden", scenario_dir)
+
+    customers_file = scenario_dir / "customers.csv"  # the copy, not the golden original
+    original = customers_file.read_text(encoding="utf-8").rstrip("\n")  # no trailing newline
+    # "\n".join puts each new row on its own line; the final "\n" ends the last line.
+    added = "\n".join(REJECTED_CUSTOMER_ROWS)
+    customers_file.write_text(f"{original}\n{added}\n", encoding="utf-8")
+
+    # "completed": with all faults off, this run must load; see _run_pipeline.
+    return _run_pipeline(folder, "rejected_customer", warehouse_dir, pipeline_config, "completed")
 
 
 @pytest.fixture(scope="session")

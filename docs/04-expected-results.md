@@ -7,7 +7,7 @@ A small dataset I wrote by hand, and the output the pipeline must produce from i
 - **The input rows are written by hand, not generated.** The generator produces the main dataset (about 40,000 transactions); this golden dataset is small enough to type out and check line by line. The same rows go into `tests/fixtures/golden/` as the four source files.
 - **Every expected value is worked out by hand from the rules**, with the arithmetic shown. None of them comes from the pipeline or the generator, so a mistake in the code cannot also end up in the expected answer.
 - **Every rule that changes a value appears at least once:** business date (BR-10), conversion and weekend rates (BR-11, BR-12), balances (BR-13), rounding (BR-14), reversals and corrections (BR-15), transfers (BR-16), masking (BR-17), customer history (BR-18), reconciliation (BR-19, BR-20) and amounts arriving as text (D10).
-- **No row is rejected.** The dataset has 12 transactions, so a single rejected row would be 8.3% of the file and stop the run (BR-21). Rejections are tested on the main dataset, the threshold scenario and unit tests instead.
+- **No row is rejected.** The dataset has 12 transactions, so a single rejected row would be 8.3% of the file and stop the run (BR-21). Rejections are tested on the main dataset, the threshold scenario and unit tests instead. A rejected customer row is tested with the extra rows in section 5.
 - **Each expected value has an ID (EX-01 and on)**, which the test case workbook's Expected Value column points to.
 
 The dates below are sample data inside the dataset, not when anything was run.
@@ -209,7 +209,7 @@ Working:
 | BR-14 Rounding | EX-10, EX-31, EX-34 |
 | BR-15 Reversals and corrections | EX-08, EX-09, EX-30, EX-34 |
 | BR-16 Transfers | EX-11, EX-12, EX-21, EX-40, EX-48 |
-| BR-17 Masking | EX-16 to EX-19 |
+| BR-17 Masking | EX-16 to EX-19, EX-50 |
 | BR-18 Customer history | EX-16, EX-17 |
 | BR-19 Counts | EX-41 to EX-43 |
 | BR-20 Totals | EX-44 to EX-47 |
@@ -217,4 +217,41 @@ Working:
 | Account opened during the period | EX-35 to EX-38 |
 | Account closed during the period | EX-39, EX-40 |
 
-Rejections (BR-02 to BR-09), the run errors (BR-01, BR-12 missing rate, BR-21) and the unmatched transfer (D12) are not in the golden dataset. They are covered by the main dataset, the threshold scenario and unit tests.
+Rejections (BR-02 to BR-09), the run errors (BR-01, BR-12 missing rate, BR-21) and the unmatched transfer (D12) are not in the golden dataset (a rejected customer row is in section 5). They are covered by the main dataset, the threshold scenario and unit tests.
+
+## 5. Rejected customer dataset
+
+Used by BK-047 only. It is the golden dataset with 21 more rows added to `customers.csv`: 20 good customers and 1 bad one. The test builds it in a temporary folder; the golden files do not change. The other three files are the golden files. The 21 new customers have no accounts or transactions.
+
+| customer_id | first_name | last_name | date_of_birth | national_id | phone | email | address | city | kyc_status | updated_at |
+|---|---|---|---|---|---|---|---|---|---|---|
+| C00004 | Peter | Kamau | 1980-01-15 | 20000004 | 0700000004 | peter.kamau@example.com | 4 Test Road | Nairobi | verified | 2026-01-05T09:00:00 |
+| C00005 | Mary | Achieng | 1981-02-15 | 20000005 | 0700000005 | mary.achieng@example.com | 5 Test Road | Kisumu | verified | 2026-01-05T09:00:00 |
+| C00006 | John | Mwangi | 1982-03-15 | 20000006 | 0700000006 | john.mwangi@example.com | 6 Test Road | Nakuru | verified | 2026-01-05T09:00:00 |
+| C00007 | Faith | Njeri | 1983-04-15 | 20000007 | 0700000007 | faith.njeri@example.com | 7 Test Road | Thika | verified | 2026-01-05T09:00:00 |
+| C00008 | David | Ouma | 1984-05-15 | 20000008 | 0700000008 | david.ouma@example.com | 8 Test Road | Mombasa | verified | 2026-01-05T09:00:00 |
+| C00009 | Esther | Wambui | 1985-06-15 | 20000009 | 0700000009 | esther.wambui@example.com | 9 Test Road | Nairobi | verified | 2026-01-05T09:00:00 |
+| C00010 | James | Kiprop | 1986-07-15 | 20000010 | 0700000010 | james.kiprop@example.com | 10 Test Road | Eldoret | verified | 2026-01-05T09:00:00 |
+| C00011 | Lucy | Chebet | 1987-08-15 | 20000011 | 0700000011 | lucy.chebet@example.com | 11 Test Road | Eldoret | verified | 2026-01-05T09:00:00 |
+| C00012 | Samuel | Mutua | 1988-09-15 | 20000012 | 0700000012 | samuel.mutua@example.com | 12 Test Road | Machakos | verified | 2026-01-05T09:00:00 |
+| C00013 | Ann | Nyambura | 1989-10-15 | 20000013 | 0700000013 | ann.nyambura@example.com | 13 Test Road | Nyeri | verified | 2026-01-05T09:00:00 |
+| C00014 | Joseph | Barasa | 1990-11-15 | 20000014 | 0700000014 | joseph.barasa@example.com | 14 Test Road | Kakamega | verified | 2026-01-05T09:00:00 |
+| C00015 | Mercy | Atieno | 1991-12-15 | 20000015 | 0700000015 | mercy.atieno@example.com | 15 Test Road | Kisumu | verified | 2026-01-05T09:00:00 |
+| C00016 | Daniel | Kariuki | 1992-01-15 | 20000016 | 0700000016 | daniel.kariuki@example.com | 16 Test Road | Nairobi | verified | 2026-01-05T09:00:00 |
+| C00017 | Ruth | Moraa | 1993-02-15 | 20000017 | 0700000017 | ruth.moraa@example.com | 17 Test Road | Kisii | verified | 2026-01-05T09:00:00 |
+| C00018 | Paul | Wekesa | 1994-03-15 | 20000018 | 0700000018 | paul.wekesa@example.com | 18 Test Road | Bungoma | verified | 2026-01-05T09:00:00 |
+| C00019 | Joyce | Wairimu | 1995-04-15 | 20000019 | 0700000019 | joyce.wairimu@example.com | 19 Test Road | Thika | verified | 2026-01-05T09:00:00 |
+| C00020 | Kevin | Onyango | 1996-05-15 | 20000020 | 0700000020 | kevin.onyango@example.com | 20 Test Road | Mombasa | verified | 2026-01-05T09:00:00 |
+| C00021 | Naomi | Jepkosgei | 1997-06-15 | 20000021 | 0700000021 | naomi.jepkosgei@example.com | 21 Test Road | Nakuru | verified | 2026-01-05T09:00:00 |
+| C00022 | Hassan | Ali | 1998-07-15 | 20000022 | 0700000022 | hassan.ali@example.com | 22 Test Road | Malindi | verified | 2026-01-05T09:00:00 |
+| C00023 | Zainab | Omar | 1999-08-15 | 20000023 | 0700000023 | zainab.omar@example.com | 23 Test Road | Lamu | verified | 2026-01-05T09:00:00 |
+| C00024 | Victor | Otieno | 31/02/1988 | 45678912 | +254799887766 | victor.otieno@example.com | 24 Test Road | Nairobi | verified | 2026-01-05T09:00:00 |
+
+C00024 is the bad row: 31 February does not exist.
+
+| ID | Expected |
+|----|----------|
+| EX-49 | The run completes. `customers.csv` has 25 rows and 1 is rejected (4%): C00024, reason `invalid_date`. |
+| EX-50 | In C00024's `raw_record`: national_id `*****912`, phone `*******766`, email `*****@example.com`. |
+
+Working for EX-50: the national ID and phone keep their last 3 digits. `+254799887766` is first put into the `07XXXXXXXX` format, `0799887766`.

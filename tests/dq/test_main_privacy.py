@@ -1,4 +1,4 @@
-"""Main dataset: personal data is masked or not loaded at all (BK-046, BK-047, BK-048).
+"""Main dataset: personal data is masked or not loaded at all (BK-046, BK-048).
 
 main_query (tests/conftest.py) runs SQL on the warehouse built from the full-size main dataset.
 Each test counts what it searched, so it cannot pass because there was nothing to search.
@@ -73,29 +73,6 @@ def test_verify_no_raw_national_id_phone_or_email_is_in_any_table(main_query):
     assert (searched, len(offending)) == (TABLES, 0), (
         f"tables with nothing to search: {sorted(TABLES - searched)}; {len(offending)} values "
         f"hold raw personal data, first 10: {offending[:10]}"
-    )
-
-
-@pytest.mark.dq
-def test_verify_personal_data_in_rejected_raw_records_is_masked(main_query):
-    """Verify personal data in the raw rows stored in rejected_records is masked.
-    BK-047 | R6 | D3, E5"""
-    # Every quarantined row is searched. The main dataset rejects no customer rows, so limiting
-    # this to customers.csv would leave nothing to check.
-    rows = main_query(
-        "SELECT source_file, record_id, raw_record FROM rejected_records "
-        "ORDER BY source_file, record_id"
-    )
-    offending = [
-        (source_file, record_id, _raw_personal_data(raw), raw)
-        for source_file, record_id, raw in rows
-        if _raw_personal_data(raw)  # keep only rows where a pattern was found
-    ]
-
-    # The guard: len(rows) > 0, so an empty rejected_records cannot pass.
-    assert (len(rows) > 0, len(offending)) == (True, 0), (
-        f"{len(rows)} raw records checked; {len(offending)} hold raw personal data, first 10: "
-        f"{offending[:10]}"
     )
 
 
