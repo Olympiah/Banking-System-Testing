@@ -64,16 +64,30 @@ def step_2_then_3(rows: list[dict], cfg: Config | None = None):
 
 @pytest.mark.unit
 def test_verify_the_first_occurrence_of_a_duplicate_transaction_id_is_the_one_loaded():
-    """Verify when a transaction ID is sent twice, the first copy is kept and the second is
-    rejected. BK-025 | R2 | D1"""
-    first = transaction_row(amount=Decimal("100.00"), reference="first copy")
-    second = transaction_row(amount=Decimal("100.00"), reference="second copy")
+    """Verify the first occurrence of a duplicate transaction ID is the one loaded.
+    BK-025 | R2 | none"""
+    # The test data of the workbook case: T9000003 twice, 100.00 first and 200.00 second. The
+    # amounts differ so the result shows which of the two copies was kept.
+    first = transaction_row(transaction_id="T9000003", amount=Decimal("100.00"))
+    second = transaction_row(transaction_id="T9000003", amount=Decimal("200.00"))
 
-    kept, _, rejected = step_2_then_3([first, second])
+    # Step 2 (validation) runs first because it adds "source_row", the copy of the row that step 3
+    # puts in the quarantine record. [first, second] is the order the feed sends them in.
+    # kept: rows step 3 lets through. rejected_2 / rejected_3: records quarantined by each step.
+    kept, rejected_2, rejected_3 = step_2_then_3([first, second])
 
-    assert [row["reference"] for row in kept] == ["first copy"], f"kept: {kept}"
-    assert len(rejected) == 1 and rejected[0]["record_id"] == "T0000001"
-    assert json.loads(rejected[0]["raw_record"])["reference"] == "second copy"
+    # Nothing may be rejected by step 2: both copies must reach deduplication, otherwise one row
+    # would be kept without deduplication having chosen between them.
+    assert rejected_2 == [], f"rejected before deduplication: {rejected_2}"
+    # One amount per kept row, so this also fails if both copies (or neither) were kept.
+    assert [row["amount"] for row in kept] == [Decimal("100.00")], f"kept: {kept}"
+    # Exactly one quarantine record, for the later copy.
+    assert len(rejected_3) == 1, f"rejected: {rejected_3}"
+    assert rejected_3[0]["record_id"] == "T9000003", f"rejected: {rejected_3}"
+    assert rejected_3[0]["reason"] == "duplicate_transaction_id", f"rejected: {rejected_3}"
+    # raw_record is the rejected row as JSON text; json.loads turns it back into a dict. The
+    # amount is the text "200.00" there, because JSON stores an exact Decimal as text.
+    assert json.loads(rejected_3[0]["raw_record"])["amount"] == "200.00", f"rejected: {rejected_3}"
 
 
 @pytest.mark.unit
