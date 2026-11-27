@@ -24,7 +24,7 @@ The main dataset keeps each source file at or below 5% rejected, so the planted 
 |----|-------------------|----------|-----------------------------|------|------|------------|
 | D1 | The same transaction ID sent twice in `transactions.json` | Main | The first copy loads; the second is rejected with reason `duplicate_transaction_id` | BR-03 | R2 | BK-023, BK-024, BK-068 |
 | D2 | A transaction for an account ID that does not exist | Main | Rejected: `unknown_account` | BR-06 | R10 | BK-009, BK-011 |
-| D3 | An account whose customer ID is not in `customers.csv` | Main | The account is rejected: `unknown_customer`. Each of its transactions is rejected: `unknown_account`. Planted on accounts with few transactions, to stay within the 5% limit | BR-07 | R10 | BK-010, BK-012, BK-047 |
+| D3 | An account whose customer ID is not in `customers.csv` | Main | The account is rejected: `unknown_customer`. Each of its transactions is rejected: `unknown_account`. Planted on accounts with few transactions, to stay within the 5% limit | BR-07 | R10 | BK-010, BK-012 |
 | D4 | A transaction dated after its account was closed | Main | Rejected: `account_closed` | BR-08 | R11 | BK-013, BK-015 |
 | D5 | A transaction dated before its account was opened | Main | Rejected: `account_not_open` | BR-08 | R11 | BK-014, BK-015 |
 | D6 | Negative and zero amounts | Main | Rejected: `invalid_amount` | BR-02 | R8 | BK-004, BK-005 |
@@ -58,12 +58,12 @@ Each fault is a switch in the pipeline configuration that breaks one step on pur
 |----|-------------------|------|-----------------|------------------------|
 | F1 | Skip the deduplication step | R2 | BK-077 | BK-023 (duplicate loaded once), BK-024 (second copy rejected) |
 | F2 | Use the previous day's exchange rate | R4 | BK-078 | BK-038 (rate equals the treasury rate for its rate date) |
-| F3 | Divide by the exchange rate instead of multiplying | R4 | BK-079 | BK-032, BK-033, BK-036 (golden conversions), BK-038 |
+| F3 | Divide by the exchange rate instead of multiplying | R4 | BK-079 | BK-032, BK-033, BK-036 (golden conversions) |
 | F4 | Use the UTC date instead of the EAT business date | R7 | BK-080 | BK-026, BK-027, BK-029, BK-030 (business date) |
 | F5 | Count reversed transactions in balances | R5 | BK-081 | BK-053 (reversed transaction left out), BK-058 (golden balances), BK-061 (daily totals), BK-041 (golden closing balance) |
 | F6 | Skip the masking step | R6 | BK-082 | BK-043 to BK-047 (masking) |
 | F7 | Store amounts as floating-point numbers | R13 | BK-083 | BK-040 (4,682.87, not 4,682.86), BK-042 (decimal storage) |
 | F8 | Silently drop bad rows instead of writing them to `rejected_records` | R1 | BK-084 | BK-067 (rows in = loaded + rejected), BK-068 (totals reconcile) |
-| F9 | Overwrite a customer's address instead of keeping history | R12 | BK-085 | BK-049 (old version kept), BK-050, BK-051 (history checks) |
+| F9 | Overwrite a customer's address instead of keeping history | R12 | BK-085 | BK-049 (old version kept), BK-051 (history checks) |
 
 The fault test cases (BK-077 to BK-085) pass when at least one of the listed tests fails with the fault switched on, and the whole suite passes again with it switched off.
