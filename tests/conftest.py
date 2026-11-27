@@ -75,6 +75,18 @@ def _run_pipeline(
 
 
 @pytest.fixture(scope="session")
+def active_fault() -> str | None:
+    """The fault named in KESTREL_FAULT, for example "F2", or None when none is set.
+
+    The fault switch tests (tests/scenario/test_fault_switches.py) ask for this to find out
+    whether they are already inside a fault run, so that only this file reads the variable.
+    """
+    # os.environ.get returns None when the variable is not set; "or None" also turns an empty
+    # string into None.
+    return os.environ.get(FAULT_VARIABLE) or None
+
+
+@pytest.fixture(scope="session")
 def pipeline_config() -> Config:
     """The pipeline settings for this test run, with at most one fault switched on.
 
