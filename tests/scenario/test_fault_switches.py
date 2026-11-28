@@ -18,6 +18,7 @@ pytest run passing.
 import ast  # reads Python source code as a tree, without running it
 import os
 import re
+import shutil  # copies a file
 import subprocess  # starts another program and waits for it
 import sys
 from pathlib import Path
@@ -37,6 +38,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # The longest one run of the suite may take, in seconds, before it is treated as stuck.
 TIMEOUT_SECONDS = 600
+
+# The folder where the detection-rate script wants a copy of each fault run's results file
+# (scripts/detection_rate.py sets this variable). When it is not set, nothing is copied.
+RESULTS_FOLDER_VARIABLE = "KESTREL_FAULT_RESULTS"
 
 
 def map_case_ids_to_tests() -> dict[str, list[str]]:
@@ -130,6 +135,12 @@ def check_fault_is_caught(
     )
     # The last 3,000 characters of what the run printed, shown when something is wrong.
     output_end = (run.stdout + run.stderr)[-3000:]
+
+    # Save the results file as F1.xml, F2.xml and so on, before any check below can fail, so the
+    # detection-rate script can still read it. exists() is False if the run never wrote one.
+    results_folder = os.environ.get(RESULTS_FOLDER_VARIABLE)
+    if results_folder and results_file.exists():
+        shutil.copy(results_file, Path(results_folder) / f"{fault}.xml")
 
     # pytest's exit code: 0 all passed, 1 some tests failed, anything else means the run itself
     # went wrong (interrupted, internal error, wrong usage, no tests found). Only 1 is a catch.
