@@ -192,7 +192,7 @@ def test_verify_a_day_with_no_transactions_has_zero_credits_and_debits():
 
 @pytest.mark.unit
 def test_verify_a_credit_with_cents_is_added_exactly():
-    """Verify A00001 on 15 March closes at 16,012.35 after a 12.35 credit. EX-23 | R3 | R13"""
+    """Verify A00001 on 15 March closes at 16,012.35 after a 12.35 credit. EX-23 | R3, R13"""
     row = row_for(golden_rows(), "A00001", day(15))
 
     assert row["closing_balance"] == Decimal("16012.35"), f"row: {row}"

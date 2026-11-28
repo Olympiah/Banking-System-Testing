@@ -239,7 +239,7 @@ def test_verify_every_rejected_row_has_a_reason_code_from_the_data_dictionary(ma
 def test_verify_the_main_run_completes_with_at_most_5_percent_of_each_file_rejected(
     main_run, main_query
 ):
-    """Verify the main dataset run completes with less than 5% of each source file rejected.
+    """Verify the main dataset run completes with 5% or less of each source file rejected.
     BK-022 | R1 | none"""
     # Count the rows of each source file straight from the file, not from the pipeline.
     # main_run.input_dir is the generated folder that holds the four source files.

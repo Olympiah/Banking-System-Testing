@@ -5,7 +5,8 @@ have something to catch. Each defect function:
   1. copies the clean rows (the clean data is never changed in place),
   2. changes a chosen set of rows,
   3. records every change in a `planted` list, which becomes the defect manifest later. The
-     manifest is how the detection rate is calculated: it says exactly what was planted and where.
+     manifest says exactly what was planted and where, so the tests can find the planted rows.
+     The detection rate comes from the test results.
 """
 
 import bisect
@@ -89,7 +90,7 @@ PLAIN_TYPES = ["deposit", "withdrawal", "fee"]  # types with no counterparty and
 def _defect_entry(defect_id: str, file: str, record_id: str, reason: str | None, detail: str):
     """Builds one manifest entry (id, kind, file, record_id, expected_reason, detail).
 
-    Every planted row gets one, and the manifest is how the detection rate is calculated.
+    Every planted row gets one, so the tests can find the planted rows.
     """
     return {
         "id": defect_id,

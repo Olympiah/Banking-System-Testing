@@ -202,7 +202,7 @@ def test_verify_the_test_suite_catches_fault_f3(active_fault, tmp_path):
 
 
 def test_verify_the_test_suite_catches_fault_f4(active_fault, tmp_path):
-    """Verify the test suite catches fault F4 (use the utc date instead of the eat business
+    """Verify the test suite catches fault F4 (use the UTC date instead of the EAT business
     date). BK-080 | R7 | F4"""
     # BK-030: every transaction posted from 21:00 to 23:59 UTC is on the next business date.
     check_fault_is_caught(active_fault, "F4", ["BK-030"], tmp_path)
@@ -231,7 +231,7 @@ def test_verify_the_test_suite_catches_fault_f7(active_fault, tmp_path):
 
 def test_verify_the_test_suite_catches_fault_f8(active_fault, tmp_path):
     """Verify the test suite catches fault F8 (silently drop bad rows instead of writing them to
-    rejected records). BK-084 | R1 | F8"""
+    rejected_records). BK-084 | R1 | F8"""
     # BK-067: for each source file, rows in the file = rows loaded + rows rejected.
     check_fault_is_caught(active_fault, "F8", ["BK-067"], tmp_path)
 
