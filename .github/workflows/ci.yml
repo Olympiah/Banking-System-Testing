@@ -1,0 +1,143 @@
+# Checks that run on every push: lint, then the tests from the smallest to the biggest, and a
+# summary of a pipeline run on the main dataset. The nine fault-switch tests
+# (tests/scenario/test_fault_switches.py) are not run here.
+#
+# A "job" below runs on its own new Linux machine, so each one checks out the code and installs
+# Python and the libraries again. Jobs share no files.
+#
+# "needs:" sets the order. A job starts only when every job it needs has passed; if one of them
+# fails or is skipped, it is skipped:
+#
+#   lint -> unit   -> data-quality, run-stops, build   (these three need both unit and golden)
+#        -> golden ->
+#
+# The quality gate is the test results: a failing test turns its job, and so the run, red.
+
+name: ETL tests
+
+on:
+  push:
+    branches: ["**"] # every branch ("**" also matches names with a slash, such as demo/fault)
+
+# The workflow may only read the repository. It uses no secrets.
+permissions:
+  contents: read
+
+# KESTREL_FAULT, which switches a pipeline fault on for the tests, is deliberately not set anywhere.
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # a stuck job is stopped instead of running for hours
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip # keeps downloaded packages between runs, keyed on requirements.txt
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Lint with ruff
+        run: python -m ruff check .
+      - name: Check the formatting with ruff
+        run: python -m ruff format --check . # --check only reports; it changes no file
+
+  unit:
+    needs: [lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Run the unit tests
+        run: python -m pytest tests/unit # every test file in the folder, however many there are
+
+  golden:
+    needs: [lint] # not unit: these two run side by side
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Run the golden dataset tests
+        # The pipeline on the hand-written files in tests/fixtures/golden/.
+        run: python -m pytest tests/integration
+
+  data-quality:
+    needs: [unit, golden] # if the arithmetic is wrong, the main dataset results mean nothing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Run the data quality tests on the main dataset
+        # The tests generate the main dataset themselves, into a temporary folder.
+        run: python -m pytest tests/dq
+
+  run-stops:
+    needs: [unit, golden] # not data-quality, so its failure does not hide this result
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Run the run-stop scenario tests
+        # Only this file: the other file in the folder is the fault-switch tests. The three
+        # datasets that stop the pipeline are generated and run inside these tests only.
+        run: python -m pytest tests/scenario/test_run_stops.py
+
+  build:
+    needs: [unit, golden]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Generate the main dataset
+        # Writes the four source files into data/main/. The seed (42) is set in the generator, so
+        # every run makes the same files. data/ is not in git, so this job creates it itself.
+        run: python -m generator.main --scenario main
+      - name: Run the pipeline on the main dataset
+        # Reads data/main/ and writes data/main/warehouse.duckdb.
+        run: python -m pipeline.main --scenario main
+      - name: Add the warehouse summary to the job summary
+        # GITHUB_STEP_SUMMARY is a file GitHub provides; Markdown appended to it (>>) is shown on
+        # the run's page. A FAILED reconciliation check in it does not fail this step.
+        run: python -m scripts.ci_summary data/main/warehouse.duckdb >> "$GITHUB_STEP_SUMMARY"
