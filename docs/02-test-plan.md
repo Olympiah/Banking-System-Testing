@@ -88,14 +88,14 @@ Each scenario is a fixed combination of seed, generated data and pipeline settin
 | Scenario | The threshold scenario and the fault switch runs | `scenario` |
 | Manual | Reading source files and warehouse tables by eye for anything the automated checks miss | none |
 
-**Run order:** tests run from the smallest and most exact to the biggest. If step 1 or 2 fails, steps 3 to 5 are skipped and the build fails straight away: if the arithmetic is wrong, every result on the main dataset would be wrong too, and the one clear failure would be buried under hundreds of confusing ones.
+**Run order:** tests run from the smallest and most exact to the biggest. If step 1 or 2 fails, steps 3 and 4 are skipped and the build fails straight away: if the arithmetic is wrong, every result on the main dataset would be wrong too, and the one clear failure would be buried under hundreds of confusing ones.
 | Step | What runs | If it fails |
 |------|-----------|-------------|
-| 1 | Unit tests | Build fails; steps 2 to 5 are skipped |
-| 2 | Golden dataset test: the pipeline on the 12 hand-written transactions, compared with EX-01 to EX-48 in `04-expected-results.md` | Build fails; steps 3 to 5 are skipped |
-| 3 | Main dataset: data quality checks and planted-defect checks | Build fails; steps 4 and 5 still run, so all results are reported |
-| 4 | Run-stop scenarios: threshold (D13), schema (D11) and missing rate (D9). Each run must stop with its own error | Build fails; step 5 still runs |
-| 5 | Fault switch runs (F1 to F9, one at a time): at least one test must fail for each | Build fails |
+| 1 | Unit tests | Build fails; steps 2 to 4 are skipped |
+| 2 | Golden dataset test: the pipeline on the 12 hand-written transactions, compared with EX-01 to EX-48 in `04-expected-results.md` | Build fails; steps 3 and 4 are skipped |
+| 3 | Main dataset: data quality checks and planted-defect checks | Build fails; step 4 still runs, so its result is not hidden |
+| 4 | Run-stop scenarios: threshold (D13), schema (D11) and missing rate (D9). Each run must stop with its own error | Build fails |
+| 5 | Fault switch runs (F1 to F9, one at a time): at least one test must fail for each | The separate fault workflow fails; it is started on demand, not on every push |
 
 **Expected results:** expected values are worked out by hand from the banking rules and recorded with the arithmetic in `04-expected-results.md`. I never use the pipeline's own output as the expected result, and test code never recalculates an expected value with the same logic as the pipeline. If both used the same wrong logic, the test would pass anyway.
 
@@ -127,7 +127,7 @@ Each scenario is a fixed combination of seed, generated data and pipeline settin
 - Real bugs found, fixed and still open
 - Run time per pipeline run
 
-**Quality gate (CI):** the suite runs in GitHub Actions and the build fails if any of these is not met. I set them before the first run, so they are not tuned to the results.
+**Quality gate (CI):** the suite runs in GitHub Actions and the build fails if any of these is not met. Every push runs the tests behind all of them, except the pipeline faults. A separate workflow, started on demand, runs the fault tests and works out the two detection-rate rows (planted defects caught and pipeline faults caught). I set them before the first run, so they are not tuned to the results.
 | Check | Target |
 |-------|--------|
 | P1 test cases | 100% pass |
