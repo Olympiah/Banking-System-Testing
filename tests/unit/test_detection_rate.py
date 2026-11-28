@@ -525,6 +525,116 @@ def test_verify_the_report_lists_problems_and_warns_that_the_result_cannot_be_tr
 
 
 # ----------------------------------------------------------------------------------------
+# The command line: read-only mode and running mode
+# ----------------------------------------------------------------------------------------
+
+
+def write_good_results(folder: Path) -> None:
+    """Write normal.xml and F1.xml to F9.xml as they look when all 22 are caught.
+
+    The test names match complete_tags(): module "tests.m", functions test_001 to test_085.
+    """
+    # Normal run: all 85 tests passed. :03d writes 1 as 001.
+    write_results(
+        folder / "normal.xml",
+        [("tests.m", f"test_{number:03d}", "passed") for number in range(1, 86)],
+    )
+    for number in range(1, 10):  # one file per fault, each with one failing test
+        write_results(folder / f"F{number}.xml", [("tests.m", "test_001", "failure")])
+
+
+@pytest.fixture
+def fake_main(tmp_path, monkeypatch) -> Path:
+    """Prepare main() for a test. Returns the path where the report will be written.
+
+    monkeypatch is built into pytest: it replaces a value for one test and puts the real one back
+    afterwards. Here main() gets the made-up tags instead of the real test files, and writes its
+    report into the temporary folder instead of the repo's reports folder.
+    """
+    report_file = tmp_path / "reports" / "detection-rate.md"
+    monkeypatch.setattr(detection_rate, "REPORT_FILE", report_file)
+    # main() calls read_tags(folder, base); the lambda ignores both and returns complete_tags().
+    monkeypatch.setattr(detection_rate, "read_tags", lambda tests_dir, base_dir: complete_tags())
+    return report_file
+
+
+def refuse_to_run(results_folder: Path) -> str:
+    """Stands in for run_suite in read-only tests: being called at all fails the test."""
+    raise AssertionError(f"read-only mode ran the test suite, into {results_folder}")
+
+
+@pytest.mark.unit
+def test_verify_read_only_mode_judges_a_folder_without_running_tests(
+    tmp_path, monkeypatch, fake_main
+):
+    """Verify --results judges the files in the folder, runs no test, writes the report, leaves
+    the files in place and exits with 0 when all 22 are caught. Setup | none | none"""
+    folder = tmp_path / "results"  # stands in for the folder a CI workflow would fill
+    folder.mkdir()
+    write_good_results(folder)
+    monkeypatch.setattr(detection_rate, "run_suite", refuse_to_run)
+
+    code = detection_rate.main(["--results", str(folder)])  # like typing --results <folder>
+
+    assert code == 0
+    assert "Caught 22 of 22 planted problems: 100.0%." in fake_main.read_text(encoding="utf-8")
+    # normal.xml and the nine fault files are all still there: read-only mode deletes nothing.
+    assert len(list(folder.glob("*.xml"))) == 10
+
+
+@pytest.mark.unit
+def test_verify_read_only_mode_exits_with_1_when_a_fault_file_is_missing(
+    tmp_path, monkeypatch, fake_main
+):
+    """Verify --results exits with 1 and marks the fault as MISSED when its results file is not
+    in the folder. Setup | none | none"""
+    write_good_results(tmp_path)
+    (tmp_path / "F4.xml").unlink()  # unlink deletes the file
+    monkeypatch.setattr(detection_rate, "run_suite", refuse_to_run)
+
+    code = detection_rate.main(["--results", str(tmp_path)])
+
+    report = fake_main.read_text(encoding="utf-8")
+    assert code == 1
+    assert "no results file for the fault run" in report, report
+
+
+@pytest.mark.unit
+def test_verify_read_only_mode_exits_with_2_when_the_folder_does_not_exist(
+    tmp_path, monkeypatch, fake_main
+):
+    """Verify --results exits with 2 for a folder that does not exist, and does not create it.
+    Setup | none | none"""
+    folder = tmp_path / "no_such_folder"
+    monkeypatch.setattr(detection_rate, "run_suite", refuse_to_run)
+
+    code = detection_rate.main(["--results", str(folder)])
+
+    assert code == 2
+    assert "normal.xml is missing or unreadable" in fake_main.read_text(encoding="utf-8")
+    assert not folder.exists()
+
+
+@pytest.mark.unit
+def test_verify_without_results_the_script_still_runs_the_suite_first(monkeypatch, fake_main):
+    """Verify that without --results the script runs the suite once and judges what it left.
+    Setup | none | none"""
+    folders = []  # every folder the stand-in run_suite was given
+
+    def pretend_run(results_folder: Path) -> str:
+        folders.append(results_folder)
+        write_good_results(results_folder)  # what a real run would leave behind
+        return ""  # the real function returns the end of pytest's output
+
+    monkeypatch.setattr(detection_rate, "run_suite", pretend_run)
+
+    code = detection_rate.main([])  # [] means no options were typed
+
+    assert code == 0
+    assert len(folders) == 1, f"run_suite calls: {folders}"
+
+
+# ----------------------------------------------------------------------------------------
 # The fixed lists
 # ----------------------------------------------------------------------------------------
 

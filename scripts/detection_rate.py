@@ -1,6 +1,10 @@
 """Detection rate: how many of the 22 planted problems the test suite catches.
 
-Run from the repo folder: python -m scripts.detection_rate
+Run from the repo folder, in one of two ways:
+- python -m scripts.detection_rate
+  runs the whole suite once, then judges the results.
+- python -m scripts.detection_rate --results <folder>
+  read-only mode: runs no tests, and judges the results files that are already in <folder>.
 
 The 22 are the 13 data defects (D1 to D13) and the 9 pipeline faults (F1 to F9).
 - A data defect is caught when every test case tagged with it passes in the normal run: the
@@ -14,7 +18,8 @@ function's docstring, for example "BK-023 | R2 | D1" (test case ID, risk, defect
 tags that start with a BK test case ID count: tests tagged Setup (or EX-) are supporting tests,
 not test cases.
 
-The script has two parts, so a CI workflow can run pytest itself and only use the second part:
+The script has two parts, so a CI workflow can run pytest itself and only use the second part
+(read-only mode):
 1. run_suite runs the whole test suite once and leaves the results files in a folder.
 2. judge_run and the functions it calls read those files and decide what is caught.
 
@@ -23,6 +28,7 @@ git). Exit code: 0 when all 22 are caught, 1 when some are missed, 2 when the me
 be trusted (a tag problem, a missing results file, or a test failing in the normal run).
 """
 
+import argparse  # reads the options typed after the command, such as --results
 import ast  # reads Python source code as a tree, without running it
 import os
 import re
@@ -448,30 +454,50 @@ def exit_code(verdicts: list[Verdict], problems: list[str]) -> int:
     return 0
 
 
-def main() -> int:
-    """Read the tags, run the suite once, decide the 22, and write and print the report."""
+def main(argv: list[str] | None = None) -> int:
+    """Read the tags, get the results, decide the 22, and write and print the report.
+
+    argv holds the options typed after the command. For example, ["--results", "results"] judges
+    the files already in the folder "results" without running any test, and [] runs the suite
+    first. None (the normal command line) makes argparse read the real options itself.
+    """
+    parser = argparse.ArgumentParser(description="Work out the detection rate.")
+    parser.add_argument(
+        "--results",
+        type=Path,  # the text typed after --results is turned into a Path
+        help="read-only mode: judge the results files in this folder and run no tests",
+    )
+    args = parser.parse_args(argv)  # args.results is None when --results was not typed
+
     tags = read_tags(REPO_ROOT / "tests", REPO_ROOT)
     problems = check_case_ids(tags)
     if problems:
-        # Bad tags make the result meaningless, so stop before the 4-minute run.
-        print("The test tags have problems, so the suite was not run:")
+        # Bad tags make the result meaningless, so stop before anything is run or read.
+        print("The test tags have problems, so nothing was judged:")
         print("\n".join(f"- {problem}" for problem in problems))
         return 2
 
-    print("Running the whole suite once, fault runs included. This takes about 4 minutes.")
-    # The folder is deleted when the with block ends. It is in the system temp folder, not in the
-    # repo, so nothing is left behind.
-    with tempfile.TemporaryDirectory(prefix="kestrel-detection-") as folder_name:
-        folder = Path(folder_name)
-        try:
-            output_end = run_suite(folder)
-        except subprocess.TimeoutExpired:
-            print(f"The suite did not finish within {RUN_TIMEOUT_SECONDS} seconds.")
-            return 2
-        if not (folder / NORMAL_RESULTS_FILE).exists():
-            print(output_end)  # pytest did not finish: show what it printed
-        defects, faults, problems = judge_run(folder, tags)
+    if args.results is not None:
+        # Read-only mode: someone else (the CI workflow) has run pytest. The folder is only read,
+        # never created or deleted. A missing folder or normal.xml ends in exit code 2.
+        print(f"Reading the results files in {args.results}. No tests are run.")
+        defects, faults, problems = judge_run(args.results, tags)
+    else:
+        print("Running the whole suite once, fault runs included. This takes about 4 minutes.")
+        # The folder is deleted when the with block ends. It is in the system temp folder, not in
+        # the repo, so nothing is left behind.
+        with tempfile.TemporaryDirectory(prefix="kestrel-detection-") as folder_name:
+            folder = Path(folder_name)
+            try:
+                output_end = run_suite(folder)
+            except subprocess.TimeoutExpired:
+                print(f"The suite did not finish within {RUN_TIMEOUT_SECONDS} seconds.")
+                return 2
+            if not (folder / NORMAL_RESULTS_FILE).exists():
+                print(output_end)  # pytest did not finish: show what it printed
+            defects, faults, problems = judge_run(folder, tags)
 
+    # From here on both ways are the same.
     report = build_report(defects, faults, problems)
     REPORT_FILE.parent.mkdir(exist_ok=True)  # a fresh clone has no reports folder
     REPORT_FILE.write_text(report, encoding="utf-8", newline="\n")
