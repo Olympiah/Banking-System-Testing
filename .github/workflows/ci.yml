@@ -59,7 +59,21 @@ jobs:
       - name: Install the pinned libraries
         run: python -m pip install -r requirements.txt
       - name: Run the unit tests
-        run: python -m pytest tests/unit # every test file in the folder, however many there are
+        # tests/unit means every test file in the folder, however many there are.
+        # --html writes a pytest-html report to that file (pytest creates the reports folder).
+        # --self-contained-html puts the styling inside the file, so it opens on its own.
+        run: python -m pytest tests/unit --html=reports/unit-report.html --self-contained-html
+      - name: Upload the unit test report
+        # Without "if", a step is skipped once an earlier step has failed, which is when the
+        # report matters most. !cancelled() means: run after success or failure, but not when
+        # someone cancelled the run.
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2 # an artifact is a file you can download from the run
+        with:
+          name: unit-test-report # each artifact in a run needs its own name
+          path: reports/unit-report.html
+          retention-days: 14 # GitHub deletes it after 14 days
+          if-no-files-found: warn # no report (pytest never started): warn, do not fail
 
   golden:
     needs: [lint] # not unit: these two run side by side
@@ -77,7 +91,15 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run the golden dataset tests
         # The pipeline on the hand-written files in tests/fixtures/golden/.
-        run: python -m pytest tests/integration
+        run: python -m pytest tests/integration --html=reports/golden-report.html --self-contained-html
+      - name: Upload the golden dataset test report
+        if: ${{ !cancelled() }} # also after a failed test, as in the unit job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: golden-test-report
+          path: reports/golden-report.html
+          retention-days: 14
+          if-no-files-found: warn
 
   data-quality:
     needs: [unit, golden] # if the arithmetic is wrong, the main dataset results mean nothing
@@ -95,7 +117,15 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run the data quality tests on the main dataset
         # The tests generate the main dataset themselves, into a temporary folder.
-        run: python -m pytest tests/dq
+        run: python -m pytest tests/dq --html=reports/data-quality-report.html --self-contained-html
+      - name: Upload the data quality test report
+        if: ${{ !cancelled() }} # also after a failed test, as in the unit job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: data-quality-test-report
+          path: reports/data-quality-report.html
+          retention-days: 14
+          if-no-files-found: warn
 
   run-stops:
     needs: [unit, golden] # not data-quality, so its failure does not hide this result
@@ -114,7 +144,15 @@ jobs:
       - name: Run the run-stop scenario tests
         # Only this file: the other file in the folder is the fault-switch tests. The three
         # datasets that stop the pipeline are generated and run inside these tests only.
-        run: python -m pytest tests/scenario/test_run_stops.py
+        run: python -m pytest tests/scenario/test_run_stops.py --html=reports/run-stops-report.html --self-contained-html
+      - name: Upload the run-stop test report
+        if: ${{ !cancelled() }} # also after a failed test, as in the unit job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: run-stops-test-report
+          path: reports/run-stops-report.html
+          retention-days: 14
+          if-no-files-found: warn
 
   build:
     needs: [unit, golden]
