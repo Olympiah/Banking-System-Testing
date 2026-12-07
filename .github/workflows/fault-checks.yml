@@ -1,0 +1,90 @@
+# The fault checks, started by hand: run the whole test suite once, then work out the detection
+# rate from its results. The suite includes the nine fault-switch tests
+# (tests/scenario/test_fault_switches.py), which ci.yml does not run. Each of them runs the suite
+# again with one pipeline fault (F1 to F9) switched on, so this takes minutes, not seconds.
+#
+# To start it: the repository's Actions tab -> "ETL fault checks" -> "Run workflow".
+
+name: ETL fault checks
+
+on:
+  workflow_dispatch: # only the "Run workflow" button; a push does not start this workflow
+
+  # A nightly run is written below but switched off: To turn it on, remove the "#" mark and the space
+  # after it from the two lines below. The five fields are minute, hour, day of month, month and
+  # day of week, in UTC: "0 0 * * *" is every day at 00:00 UTC (03:00 EAT).
+  # schedule:
+  #   - cron: "0 0 * * *"
+
+# The workflow may only read the repository. It uses no secrets.
+permissions:
+  contents: read
+
+jobs:
+  fault-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # a stuck job is stopped instead of running for hours
+    env:
+      # The folder for the results files: normal.xml (the run with no fault) and F1.xml to F9.xml
+      # (one per fault run). github.workspace is where the code is checked out, so this is a full
+      # path. env: at job level makes RESULTS_FOLDER readable in every step below.
+      RESULTS_FOLDER: ${{ github.workspace }}/reports/fault-results
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip # keeps downloaded packages between runs, keyed on requirements.txt
+      - name: Install the pinned libraries
+        run: python -m pip install -r requirements.txt
+      - name: Make the results folder
+        # It must exist before pytest starts: the fault-switch tests copy F1.xml and so on into
+        # it and do not create it. -p also creates reports/ and is no error if it already exists.
+        run: mkdir -p "$RESULTS_FOLDER"
+      - name: Run the whole test suite, fault runs included
+        env:
+          # Tells the fault-switch tests where to copy each fault run's results file.
+          KESTREL_FAULT_RESULTS: ${{ env.RESULTS_FOLDER }}
+        # unset removes the two variables if they are set (no error if not), as
+        # scripts/detection_rate.py does for its own run: KESTREL_FAULT would switch a fault on,
+        # and PYTEST_ADDOPTS could quietly run only part of the suite.
+        # No test path is given, so pytest runs every test in tests/.
+        # --junitxml writes the result of every test to normal.xml, which the next step reads.
+        # --html writes the pytest-html report; --self-contained-html puts the styling inside it.
+        run: |
+          unset KESTREL_FAULT PYTEST_ADDOPTS
+          python -m pytest --junitxml="$RESULTS_FOLDER/normal.xml" --html=reports/fault-checks-report.html --self-contained-html
+      - name: Work out the detection rate
+        # !cancelled(): run even when the step above failed, but not when the run was cancelled.
+        if: ${{ !cancelled() }}
+        # --results is read-only mode: no test is run again, the files in the folder are judged.
+        # >> appends what the script prints to the job summary (the Markdown on the run's page).
+        # A redirect keeps the script's own exit code as the step's exit code: 0 all 22 caught,
+        # 1 some missed, 2 the measurement failed. Anything but 0 turns the job red.
+        run: python -m scripts.detection_rate --results "$RESULTS_FOLDER" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the test report
+        if: ${{ !cancelled() }} # also after a failure, which is when the files matter most
+        uses: actions/upload-artifact@v7.0.2 # an artifact is a file you can download from the run
+        with:
+          name: fault-checks-test-report # each artifact in a run needs its own name
+          path: reports/fault-checks-report.html
+          retention-days: 14 # GitHub deletes it after 14 days
+          if-no-files-found: warn # nothing to upload: warn, do not fail
+      - name: Upload the results files
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fault-checks-results
+          path: ${{ env.RESULTS_FOLDER }} # the whole folder: normal.xml and F1.xml to F9.xml
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Upload the detection-rate report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: detection-rate-report
+          path: reports/detection-rate.md # written by the script; not there if the tags are broken
+          retention-days: 14
+          if-no-files-found: warn
