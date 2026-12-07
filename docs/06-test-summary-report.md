@@ -4,7 +4,7 @@ Companion to `02-test-plan.md`. This report closes the test cycle: what I ran, w
 
 ## 1. Summary
 - I ran all 89 test cases in the workbook, and all 89 passed: 85 automated and 4 manual.
-- The automated suite has 525 tests. It runs on every push in GitHub Actions and the run is green.
+- The automated suite has 525 tests. 516 run on every push in GitHub Actions and the run is green; the 9 fault-switch tests run on demand.
 - The suite caught 22 of the 22 problems I planted on purpose: 13 bad-data defects and 9 pipeline faults.
 - I found 2 real bugs in my own pipeline by deliberately breaking its input. Both are logged and neither is fixed (section 6).
 - I list what the tests do not cover in sections 7 and 8, so the 22 of 22 is not read as "no bugs".
@@ -23,8 +23,8 @@ All 89 cases are executed and all are Pass.
 
 | By level | Cases |
 |---|---|
-| Data quality | 36 |
-| Integration | 27 |
+| Data quality | 35 |
+| Integration | 28 |
 | Scenario (the run must stop) | 15 |
 | Unit | 7 |
 | Manual | 4 |
@@ -70,14 +70,14 @@ All 89 cases are executed and all are Pass.
 | R13 Rounding errors | 4 |
 | R14 Unmatched transfers | 2 |
 
-Every risk item has at least two cases. Pass rate: 89 of 89 in every row of every table above.
+Every risk item has at least two cases. Every case in every table above passed.
 
 ### Automated tests
 The 525 tests are 447 unit tests, 28 golden dataset tests, 35 data quality tests on the main dataset, 6 run-stop tests and 9 fault-switch tests. The unit tests include setup tests (for example, the checks on the tools I wrote), which are not tied to a workbook case. A workbook case is tied to exactly one test, so that one passing test cannot be mistaken for another case passing.
 
 ### Manual cases
 - BK-086 (the source files look like real bank exports): Pass, with two realism notes (section 7).
-- BK-087 (the manifest lists D1 to D12 and E1 to E5, and each listed row exists in the source): Pass. I checked all 3,122 manifest entries for the main dataset with a temporary script that reads the source files directly, found no row with one of these problems that the manifest misses, and also checked one example of each ID by eye.
+- BK-087 (the manifest lists D1 to D12 and E1 to E5, and each listed row exists in the source): Pass. I checked all 3,122 manifest entries for the main dataset with a temporary script that reads the source files directly, found no row with one of these problems that the manifest misses.
 - BK-088 (two runs with the same seed give identical files): Pass.
 - BK-089 (10 random warehouse rows compared with their source rows by eye): Pass. I used a repeatable sample (seed 42). The only differences were the documented transformations, and two source amounts that were text with a comma (planted defect D10) loaded as the same number. All 10 rows were posted before 21:00 UTC, so the business-date shift was not exercised by this sample; unit tests and E1 cover it.
 
@@ -89,9 +89,9 @@ The 525 tests are 447 unit tests, 28 golden dataset tests, 35 data quality tests
 ### What I measured
 I planted 22 problems and checked whether the tests notice them.
 - **13 bad-data defects (D1 to D13)** measure **coverage**: for each one, a test aimed at it must pass on the pipeline, which shows the pipeline handles that kind of bad data.
-- **9 pipeline faults (F1 to F9)** measure **sensitivity**: I switch a fault on in the pipeline (with the `KESTREL_FAULT` setting), and at least one test must fail. This is like a mutation score: if a deliberately broken pipeline still passes every test, the tests are blind to that kind of break. For each fault there is also a checker test that passes only while the fault is on.
+- **9 pipeline faults (F1 to F9)** measure **sensitivity**: I switch a fault on in the pipeline (with the `KESTREL_FAULT` setting), and at least one test must fail. This is like a mutation score: if a deliberately broken pipeline still passes every test, the tests are blind to that kind of break. For each fault there is also a checker test that runs the suite with that fault on and passes only if the expected tests fail.
 
-The rate is worked out from the test results, not from a hard-coded list (DL-073). The script `scripts/detection_rate.py` can read an existing results folder, so CI does not run the suite twice.
+The rate is worked out from the test results, not from the defect manifest. The script `scripts/detection_rate.py` can read an existing results folder, so CI does not run the suite twice.
 
 ### Fault results
 | Fault | What it breaks | Risk | Tests that fail with the fault on |
@@ -113,7 +113,7 @@ The rate is worked out from the test results, not from a hard-coded list (DL-073
 
 ## 5. CI and automation
 - **ETL tests** (every push to any branch): lint, then unit and golden tests, then data quality, run-stop tests and a build job that runs the generator and pipeline and writes a warehouse summary. If lint, unit or golden tests fail, the later jobs are skipped. The gate is the test results, not the `passed` column of `recon_report`.
-- **ETL fault checks** (started on demand): the full suite including the nine fault runs, then the detection rate in the job summary. It ran in about 2 minutes 35 seconds on GitHub and gave 22 of 22. A nightly schedule is written but commented out
+- **ETL fault checks** (started on demand): the full suite including the nine fault runs, then the detection rate in the job summary. It ran in about 2 minutes 35 seconds on GitHub and gave 22 of 22. A nightly schedule is written but commented out.
 - **Proof that the gate works:** on a branch that I did not merge, I switched fault F2 on in the pipeline settings. The push run turned red at the golden job and the later jobs were skipped. I kept the run link and a screenshot for the case study.
 - Each test job uploads a self-contained HTML report as an artifact (kept 14 days), also when tests fail.
 

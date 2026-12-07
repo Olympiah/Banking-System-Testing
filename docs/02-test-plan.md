@@ -74,7 +74,7 @@ Each scenario is a fixed combination of seed, generated data and pipeline settin
 - **Severity/Priority:** Urgent / High / Medium / Low (definitions in `bug-reports/_TEMPLATE.md`)
 - **Evidence:** every report includes the scenario, the seed, the fault switches that were on, the SQL query or check that failed, its actual result and the expected result.
 - **Design choices:** behaviour that comes from the design (for example, loading one night's files as a single batch rather than in real time) goes in the write-up as a limitation, not as a bug.
-- - **Unconfirmed failures:** I do not log a bug until I have reproduced it, either as a failing test or by hand on a copy of the data.
+- **Unconfirmed failures:** I do not log a bug until I have reproduced it, either as a failing test or by hand on a copy of the data.
 
 ## Test Strategy
 **Types of testing:** functional (transformation rules), data quality, reconciliation, negative (invalid and malformed data), privacy (masking), regression, exploratory (inspecting source files and warehouse tables by eye).
