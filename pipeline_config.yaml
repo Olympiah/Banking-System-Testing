@@ -2,7 +2,7 @@
 # section 3). All are off. Switch one on at a time, in this file or through the run() parameters in tests.
 faults:
   F1: false  # skip the deduplication step
-  F2: false  # use the previous day's exchange rate
+  F2: true  # use the previous day's exchange rate
   F3: false  # divide by the exchange rate instead of multiplying
   F4: false  # use the UTC date instead of the EAT business date
   F5: false  # count reversed transactions in balances
